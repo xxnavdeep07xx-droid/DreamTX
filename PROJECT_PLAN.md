@@ -138,7 +138,7 @@ Proposed order (for the user to confirm): 8 (hide background graphics), then 7 (
 
 ## 6. Checklist (live status)
 
-Last updated: 2026-11-25 (Draw E in PR #27).
+Last updated: 2026-11-29 (release v0.2.41).
 
 - [x] Permanent plan file created (this file)
 - [x] Draw-tab feature map written (section 4)
@@ -154,4 +154,5 @@ Last updated: 2026-11-25 (Draw E in PR #27).
 - [x] Wave 3 item 2 (chart, native PPTX)
 - [x] Design tab feature map (section 4b)
 - [x] Design drawer: Design tab opens a docked drawer like Insert and Files (families, shuffle, variants, slide graphics and background)
-- [ ] Wave 4 (ink→text/math, LIVE present)
+- [x] Release v0.2.41 — 3 per-ABI release-signed APKs on GitHub Release (tag v0.2.41, CI green)
+- [~] Wave 4 (ink→text/math dropped per user decision; LIVE present on hold — needs Cloudflare token)
