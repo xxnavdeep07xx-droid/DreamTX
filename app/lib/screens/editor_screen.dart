@@ -14,6 +14,7 @@ import '../core/aspects.dart';
 import '../core/bridge.dart';
 import '../core/chart_math.dart';
 import '../core/color_utils.dart';
+import '../core/deck_import.dart';
 import '../core/furniture_math.dart';
 import '../core/ink_math.dart';
 import '../core/island_math.dart';

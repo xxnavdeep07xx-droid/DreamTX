@@ -20,7 +20,7 @@ Core pieces:
 
 ## 2. Working rules (standing)
 
-- **Branch:** `arena/937c19a3-dreamtx` only. Push only there; PRs only from there.
+- **Branch:** Use the branch assigned to the current Arena session. Never switch, create, or push to another branch.
 - **One feature PR in flight at a time.** Each increment is PR-sized and CI-green before merge.
 - **CI is the only test oracle** (no local Flutter/Cargo). Keep static sweeps tight before pushing.
 - **Each merged increment:** update this file, comment the step on issue #11, and tag/release
@@ -32,7 +32,7 @@ Core pieces:
 
 ## 3. Roadmap (mirrors issue #11)
 
-### Wave 1 — Insert Tier 1 (done except 6–7)
+### Wave 1 — Insert Tier 1 (done)
 - [x] 1. Object actions (PR #12)
 - [x] 2. Filmstrip sections (PR #13)
 - [x] 3. WordArt (PR #14)
@@ -41,7 +41,7 @@ Core pieces:
 - [x] 6. Slide furniture (slide number / date / footer) — PR #32 (decision: rendered objects; exported through the text path, no exporter changes)
 - [x] 7. Outline view (View tab) — PR #31 (merged): every slide with title + body preview; tap to jump, pencil renames the title. Body text editing stays in the slide itself (not in the outline yet).
 
-### Wave 2 — Draw v2 (the current focus)
+### Wave 2 — Draw v2 (done)
 See section 4 for the full PowerPoint Draw-tab map.
 - [x] A-1. Eraser sizes S/M/L + "Erase all ink on slide" (one undo step) — PR #22
 - [x] A-2. Pen presets (saved tool chips, cap 6) + pencil tip style — PR #23
@@ -49,7 +49,7 @@ See section 4 for the full PowerPoint Draw-tab map.
 - [x] R. Ruler — PR #25 (editor-only tick rulers on the top and left edges; toggled from the Draw row; never exported)
 - [x] D. Ink → shape, locally (line / rect / ellipse / triangle; deterministic heuristics; arrow not built) — PR #26
 - [x] E. Ink replay (strokes animate in draw order; Draw-row button; display only, never exported) — PR #27
-- [ ] C. Floating island (dock, 500 ms hold to lift, compact mode, persisted position, coach mark)
+- [x] C. Floating island (dock, 500 ms hold to lift, compact mode, persisted position, coach mark)
   - [x] C-1 (PR #28, merged): the Draw toolbox is a floating island over the canvas, docked top/bottom, 500 ms hold on the grip lifts it (haptic + shadow), drag follows the finger, release snaps to the nearer edge, dock saved per device (`island.json`). Pure rules in `core/island_math.dart`, tests in `test/island_test.dart`.
   - [x] C-2 (PR #29, merged): compact mode — a narrow column (Pen, Highlighter, Eraser, Lasso, colour dot) that docks to any corner; the colour dot opens the palette in a bottom sheet (the popover); toggles with the full toolbar's compact button and the column's expand button. Keep-outs: the island stays in the canvas area, so it never covers the ribbon or filmstrip.
   - [x] C-3 (PR #30, merged): one-time coach mark beside the island ("Hold the grip to move this toolbar", Got it); retired by dismissal or the first lift; saved in island.json.
@@ -138,7 +138,7 @@ Proposed order (for the user to confirm): 8 (hide background graphics), then 7 (
 
 ## 6. Checklist (live status)
 
-Last updated: 2026-11-29 (release v0.2.41).
+Last reviewed: 2026-12-03 (latest app release v0.2.41).
 
 - [x] Permanent plan file created (this file)
 - [x] Draw-tab feature map written (section 4)
