@@ -239,91 +239,93 @@ extension _EditorBuildFlow on _EditorScreenState {
                                   // resize/rotate work wherever the deck
                                   // is being edited. Viewing stays
                                   // read-only.
-                                  child: SlideStage(
-                                    layout: _layout!,
-                                    objects: _objects,
-                                    designW: _designDims.$1,
-                                    designH: _designDims.$2,
-                                    baseColor: _baseTextColor,
-                                    baseFamily: _baseTextFamily,
-                                    baseFontSize: kTextBoxBaseSize,
-                                    resolveResourcePath:
-                                        _resolveResourcePath,
-                                    // The table metadata (merges + style)
-                                    // rides the deck: the same map the
-                                    // painter reads — carried through every
-                                    // engine round-trip by [_setDeck].
-                                    tableMeta: (_deck['tables'] as Map?)
-                                        ?.cast<String, dynamic>(),
-                                    // Image metadata (shape/brightness/
-                                    // contrast/alt) rides the deck — the
-                                    // same map the content layer reads,
-                                    // carried by [_setDeck].
-                                    imageMeta: (_deck['imageMeta'] as Map?)
-                                        ?.cast<String, dynamic>(),
-                                    selectedId: _selectedObjectId,
-                                    interactive: _mode == _Mode.editing,
-                                    // Edit mode only: linked objects show
-                                    // a link mark (never when presenting).
-                                    showLinkBadges: _mode == _Mode.editing,
-                                    chartPalette: _dnaChartPalette,
-                                    // The Draw toolbox: the armed tool
-                                    // and its style (the row under the
-                                    // canvas owns the state; the preview
-                                    // and the committed object agree by
-                                    // construction — same InkStyle).
-                                    inkTool: _drawToolbox.armed
-                                        ? _drawToolbox.tool
-                                        : null,
-                                    inkStyle: _drawToolbox.inkStyleFor(
-                                        defaultPenHex: _dnaAccentHex),
-                                    onTextTap: _mode == _Mode.viewing
-                                        ? null
-                                        : _editText,
-                                    onSelect: _onObjectSelected,
-                                    onLive: _liveObject,
-                                    onCommit: _commitObject,
-                                    onGestureStart: _objectGestureStart,
-                                    onStroke: _onStrokeDone,
-                                    onEraseHits: _onEraseHits,
-                                    eraserRadius: _drawToolbox.eraserRadius,
-                                    // Draw B: the lasso selection shows only
-                                    // while the lasso is armed.
-                                    lassoIds: _drawToolbox.armed &&
-                                            _drawToolbox.tool == InkTool.lasso
-                                        ? _liveLassoIds
-                                        : const {},
-                                    onLasso: _onLassoDone,
-                                    // Draw R: the ruler shows on the Draw tab.
-                                    showRuler: _navTab == _NavTab.draw &&
-                                        _drawToolbox.ruler,
-                                    // Draw E: the ink replay clock.
-                                    inkReplay: _inkReplay,
-                                    onLassoMove: _onLassoMoveEnd,
-                                    onObjectLongPress: _objectActions,
-                                    onCanvasLongPress: _pasteObjectAt,
-                                    textController: _selectedObject != null &&
-                                            ObjectContent.isText(
-                                                _selectedObject!)
-                                        ? _textSession?.controller
-                                        : null,
-                                    textFocusNode: _selectedObject != null &&
-                                            ObjectContent.isText(
-                                                _selectedObject!)
-                                        ? _textSession?.focus
-                                        : null,
-                                    typing: _typing,
-                                    // The Animations tab's live preview: the
-                                    // same clock the presenter runs, driving
-                                    // the same stagger — only while the tab is
-                                    // open (idle at 1 = every object whole).
-                                    entranceClock: _navTab == _NavTab.animations
-                                        ? _entranceClock
-                                        : null,
-                                    entranceKinds:
-                                        _navTab == _NavTab.animations
-                                            ? _entranceKinds
-                                            : null,
+                                  child: _transitionPreview(
+                                    SlideStage(
+                                      layout: _layout!,
+                                      objects: _objects,
+                                      designW: _designDims.$1,
+                                      designH: _designDims.$2,
+                                      baseColor: _baseTextColor,
+                                      baseFamily: _baseTextFamily,
+                                      baseFontSize: kTextBoxBaseSize,
+                                      resolveResourcePath:
+                                          _resolveResourcePath,
+                                      // The table metadata (merges + style)
+                                      // rides the deck: the same map the
+                                      // painter reads — carried through every
+                                      // engine round-trip by [_setDeck].
+                                      tableMeta: (_deck['tables'] as Map?)
+                                          ?.cast<String, dynamic>(),
+                                      // Image metadata (shape/brightness/
+                                      // contrast/alt) rides the deck — the
+                                      // same map the content layer reads,
+                                      // carried by [_setDeck].
+                                      imageMeta: (_deck['imageMeta'] as Map?)
+                                          ?.cast<String, dynamic>(),
+                                      selectedId: _selectedObjectId,
+                                      interactive: _mode == _Mode.editing,
+                                      // Edit mode only: linked objects show
+                                      // a link mark (never when presenting).
+                                      showLinkBadges: _mode == _Mode.editing,
+                                      chartPalette: _dnaChartPalette,
+                                      // The Draw toolbox: the armed tool
+                                      // and its style (the row under the
+                                      // canvas owns the state; the preview
+                                      // and the committed object agree by
+                                      // construction — same InkStyle).
+                                      inkTool: _drawToolbox.armed
+                                          ? _drawToolbox.tool
+                                          : null,
+                                      inkStyle: _drawToolbox.inkStyleFor(
+                                          defaultPenHex: _dnaAccentHex),
+                                      onTextTap: _mode == _Mode.viewing
+                                          ? null
+                                          : _editText,
+                                      onSelect: _onObjectSelected,
+                                      onLive: _liveObject,
+                                      onCommit: _commitObject,
+                                      onGestureStart: _objectGestureStart,
+                                      onStroke: _onStrokeDone,
+                                      onEraseHits: _onEraseHits,
+                                      eraserRadius: _drawToolbox.eraserRadius,
+                                      // Draw B: the lasso selection shows only
+                                      // while the lasso is armed.
+                                      lassoIds: _drawToolbox.armed &&
+                                              _drawToolbox.tool == InkTool.lasso
+                                          ? _liveLassoIds
+                                          : const {},
+                                      onLasso: _onLassoDone,
+                                      // Draw R: the ruler shows on the Draw tab.
+                                      showRuler: _navTab == _NavTab.draw &&
+                                          _drawToolbox.ruler,
+                                      // Draw E: the ink replay clock.
+                                      inkReplay: _inkReplay,
+                                      onLassoMove: _onLassoMoveEnd,
+                                      onObjectLongPress: _objectActions,
+                                      onCanvasLongPress: _pasteObjectAt,
+                                      textController: _selectedObject != null &&
+                                              ObjectContent.isText(
+                                                  _selectedObject!)
+                                          ? _textSession?.controller
+                                          : null,
+                                      textFocusNode: _selectedObject != null &&
+                                              ObjectContent.isText(
+                                                  _selectedObject!)
+                                          ? _textSession?.focus
+                                          : null,
+                                      typing: _typing,
+                                      // The Animations tab's live preview: the
+                                      // same clock the presenter runs, driving
+                                      // the same stagger — only while the tab is
+                                      // open (idle at 1 = every object whole).
+                                      entranceClock: _navTab == _NavTab.animations
+                                          ? _entranceClock
+                                          : null,
+                                      entranceKinds:
+                                          _navTab == _NavTab.animations
+                                              ? _entranceKinds
+                                              : null,
+                                    ),
                                   ),
                                 ),
                               ),

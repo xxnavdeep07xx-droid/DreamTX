@@ -393,6 +393,7 @@ extension _EditorChrome on _EditorScreenState {
         return _TransitionsRow(
           kind: _slideTransition,
           onPick: _setSlideTransition,
+          onPreview: _previewSlideTransition,
           onApplyAll: () => _applyTransitionToAll(_slideTransition),
         );
       case _NavTab.animations:

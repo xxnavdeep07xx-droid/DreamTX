@@ -42,6 +42,12 @@ const String kTransitionRise = 'rise';
 /// A hard cut — no arrival motion at all.
 const String kTransitionCut = 'none';
 
+/// Default programmatic push duration, shared with the editor preview.
+const int kTransitionPushDurationMs = 260;
+
+/// Default non-push transition duration, shared with the editor preview.
+const int kTransitionEffectDurationMs = 240;
+
 /// Every transition kind the picker offers, in display order.
 const List<String> kTransitionKinds = [
   kTransitionPush,
@@ -97,7 +103,9 @@ const Map<String, String> kEntranceLabels = {
 /// default push — a hand-edited or future deck file never breaks playback.
 String transitionOf(Map<String, dynamic> deck, Object? slideId) {
   if (slideId == null) return kTransitionPush;
-  final t = (deck['transitions'] as Map?)?[slideId.toString()];
+  final transitions = deck['transitions'];
+  if (transitions is! Map) return kTransitionPush;
+  final t = transitions[slideId.toString()];
   return t is String && kTransitionKinds.contains(t) ? t : kTransitionPush;
 }
 
@@ -132,7 +140,11 @@ void applyDeckTransitionToAll(Map<String, dynamic> deck, String kind) {
     for (final s in ((deck['slides'] as List?) ?? const []).whereType<Map>())
       if (s['id'] != null) s['id'].toString(),
   ];
-  deck['transitions'] = {for (final id in ids) id: kind};
+  if (ids.isEmpty) {
+    deck.remove('transitions');
+  } else {
+    deck['transitions'] = {for (final id in ids) id: kind};
+  }
 }
 
 /// Drop transition entries whose slide no longer exists. Empty result
@@ -182,10 +194,28 @@ Map<String, String> _transitionsOf(Map<String, dynamic> deck) {
 /// The object's entrance kind (null / unknown = none — simply present).
 String? entranceOf(Map<String, dynamic> deck, Object? objectId) {
   if (objectId == null) return null;
-  final a = (deck['animations'] as Map?)?[objectId.toString()];
+  final animations = deck['animations'];
+  if (animations is! Map) return null;
+  final a = animations[objectId.toString()];
   return a is String && kEntranceKinds.contains(a) && a != kEntranceNone
       ? a
       : null;
+}
+
+/// A defensive, render-ready copy of the deck's entrance map. Imported or
+/// hand-edited JSON can contain non-string keys, unknown effects, or `none`;
+/// presentation should ignore those entries rather than fail a map cast.
+Map<String, String> entranceKindsOf(Map<String, dynamic> deck) {
+  final raw = deck['animations'];
+  if (raw is! Map) return const {};
+  return <String, String>{
+    for (final e in raw.entries)
+      if (e.key is String &&
+          e.value is String &&
+          kEntranceKinds.contains(e.value) &&
+          e.value != kEntranceNone)
+        (e.key as String): e.value as String,
+  };
 }
 
 /// Set or clear an object's entrance on [deck] (mutates it — callers pass

@@ -327,6 +327,12 @@ extension _EditorDeckFlow on _EditorScreenState {
       if (i == _index) _refreshLayout();
       return;
     }
+    _transitionPreviewClock
+      ..stop()
+      ..value = 1.0;
+    _entranceClock
+      ..stop()
+      ..value = 1.0;
     _flushTextSession();
     _disposeTextSession();
     _removeTypingToolbar();
@@ -347,6 +353,16 @@ extension _EditorDeckFlow on _EditorScreenState {
   /// the toolbox (the last-used tool); Draw ⇄ Insert keeps the selection
   /// and only disarms.
   void _setNavTab(_NavTab? tab) {
+    if (tab != _NavTab.transitions || _navTab != _NavTab.transitions) {
+      _transitionPreviewClock
+        ..stop()
+        ..value = 1.0;
+    }
+    if (tab != _NavTab.animations || _navTab != _NavTab.animations) {
+      _entranceClock
+        ..stop()
+        ..value = 1.0;
+    }
     final wasSheet = _isSheetTab(_navTab);
     final willBeSheet = _isSheetTab(tab);
     final wasDraw = _navTab == _NavTab.draw;

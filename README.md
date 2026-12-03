@@ -57,8 +57,9 @@ rename; comments.
 
 **Transitions** — the ribbon's Transitions tab: how each slide arrives
 when presenting (Push — the classic slide-along default, Fade, Zoom, Rise,
-Cut), per slide or applied to all, one undo step a pick. Swipes still follow
-the finger; tap / link navigation honors the target slide's kind.
+Cut), per slide or applied to all, one undo step a pick. Preview replays the
+selected arrival on the editor stage without changing the deck. Swipes still
+follow the finger; tap / link navigation honors the target slide's kind.
 
 **Animations** — the ribbon's Animations tab: entrance effects per object
 (None, Fade, Rise, Pop — the chips read the selection), staggered in

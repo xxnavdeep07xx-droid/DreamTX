@@ -21,6 +21,8 @@ void main() {
       d['transitions'] = {'a': 'spin', 'b': 42};
       expect(transitionOf(d, 'a'), kTransitionPush);
       expect(transitionOf(d, 'b'), kTransitionPush);
+      d['transitions'] = 'malformed';
+      expect(transitionOf(d, 'a'), kTransitionPush);
     });
 
     test('setting the default removes the entry — untouched decks carry no data', () {
@@ -38,6 +40,12 @@ void main() {
       expect(transitionOf(d, 'c'), kTransitionZoom);
       applyDeckTransitionToAll(d, kTransitionPush);
       expect(d.containsKey('transitions'), isFalse);
+
+      final empty = deck(const []);
+      empty['transitions'] = {'orphan': kTransitionFade};
+      applyDeckTransitionToAll(empty, kTransitionFade);
+      expect(empty.containsKey('transitions'), isFalse,
+          reason: 'an empty deck never stores an empty transition map');
     });
   });
 
@@ -65,6 +73,22 @@ void main() {
       expect(entranceOf(d, 'o'), isNull);
       d['animations'] = {'o': 'flashbulb'};
       expect(entranceOf(d, 'o'), isNull);
+      d['animations'] = 'malformed';
+      expect(entranceOf(d, 'o'), isNull);
+    });
+
+    test('render-ready entrance maps ignore malformed and unknown values', () {
+      final d = deckWithObject('s', 'o');
+      d['animations'] = {
+        'valid': kEntranceFade,
+        'none': kEntranceNone,
+        'unknown': 'flashbulb',
+        'bad-value': 42,
+        7: kEntranceRise,
+      };
+      expect(entranceKindsOf(d), {'valid': kEntranceFade});
+      d['animations'] = 'malformed';
+      expect(entranceKindsOf(d), isEmpty);
     });
 
     test('the stagger walks the deck z-order, skipping plain objects', () {

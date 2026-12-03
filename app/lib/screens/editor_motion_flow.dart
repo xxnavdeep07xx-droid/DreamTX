@@ -21,6 +21,9 @@ extension _EditorMotionFlow on _EditorScreenState {
   void _setSlideTransition(String kind) {
     final id = _slideId;
     if (id == null) return;
+    _transitionPreviewClock
+      ..stop()
+      ..value = 1.0;
     final updated = _copy();
     setDeckTransition(updated, id, kind);
     _mutate(updated);
@@ -28,18 +31,99 @@ extension _EditorMotionFlow on _EditorScreenState {
 
   /// The whole deck at once — the row's trailing action.
   void _applyTransitionToAll(String kind) {
+    if (_slides.isEmpty) return;
     final updated = _copy();
     applyDeckTransitionToAll(updated, kind);
     _mutate(updated);
   }
 
+  /// Replay the current slide's arrival effect on the editor stage. This is
+  /// preview-only: no deck data, selection, or undo history is changed.
+  void _previewSlideTransition() {
+    _transitionPreviewClock
+      ..stop()
+      ..value = 1.0;
+    if (_slideId == null) {
+      _toast('Add a slide before previewing a transition.');
+      return;
+    }
+    final kind = _slideTransition;
+    if (kind == kTransitionCut) {
+      _toast('Cut is instant — there is no motion to preview.');
+      return;
+    }
+    if (MediaQuery.of(context).disableAnimations) {
+      _toast('Preview is disabled by your reduced-motion setting.');
+      return;
+    }
+    _transitionPreviewClock
+      ..duration = Duration(
+        milliseconds: kind == kTransitionPush
+            ? kTransitionPushDurationMs
+            : kTransitionEffectDurationMs,
+      )
+      ..forward(from: 0);
+  }
+
+  /// Apply the same arrival transform as the presenter while a transition
+  /// preview is running. The stage itself remains the same interactive
+  /// render; input is briefly gated so a moving preview cannot mis-select an
+  /// object. Only the Transitions tab opts into this wrapper.
+  Widget _transitionPreview(Widget child) {
+    return AnimatedBuilder(
+      animation: _transitionPreviewClock,
+      child: child,
+      builder: (context, built) {
+        final raw = _transitionPreviewClock.value;
+        if (_navTab != _NavTab.transitions || raw >= 1.0) return built!;
+        final t = Curves.easeOutCubic.transform(raw);
+        Widget stage = built!;
+        switch (_slideTransition) {
+          case kTransitionPush:
+            stage = FractionalTranslation(
+              key: const ValueKey('transition_preview_push'),
+              translation: Offset(1 - t, 0),
+              child: stage,
+            );
+          case kTransitionFade:
+            stage = Opacity(
+              key: const ValueKey('transition_preview_opacity'),
+              opacity: t,
+              child: stage,
+            );
+          case kTransitionZoom:
+            stage = Opacity(
+              key: const ValueKey('transition_preview_opacity'),
+              opacity: t,
+              child: Transform.scale(
+                key: const ValueKey('transition_preview_zoom'),
+                scale: 0.955 + 0.045 * t,
+                child: stage,
+              ),
+            );
+          case kTransitionRise:
+            stage = Opacity(
+              key: const ValueKey('transition_preview_opacity'),
+              opacity: t,
+              child: Transform.translate(
+                key: const ValueKey('transition_preview_rise'),
+                offset: Offset(0, 22 * (1 - t)),
+                child: stage,
+              ),
+            );
+          default:
+            return built!;
+        }
+        return IgnorePointer(ignoring: true, child: stage);
+      },
+    );
+  }
+
   // ---- the Animations tab --------------------------------------------------
 
-  /// The deck's entrance map, cast for the stage (null when no object
-  /// carries an entrance — the map is only ever written here, never by the
-  /// engine).
-  Map<String, String>? get _entranceKinds =>
-      (_deck['animations'] as Map?)?.cast<String, String>();
+  /// The deck's validated entrance map for the stage (malformed imported
+  /// entries are ignored, and an empty map simply means no entrances).
+  Map<String, String> get _entranceKinds => entranceKindsOf(_deck);
 
   /// The selected object's entrance kind (null = none).
   String? get _selectedEntrance {
@@ -56,6 +140,9 @@ extension _EditorMotionFlow on _EditorScreenState {
     if (obj == null) return;
     final id = obj['id']?.toString();
     if (id == null) return;
+    _entranceClock
+      ..stop()
+      ..value = 1.0;
     final updated = _copy();
     setDeckEntrance(updated, id, kind);
     _mutate(updated);
@@ -66,12 +153,16 @@ extension _EditorMotionFlow on _EditorScreenState {
   void _previewEntrances() {
     final count = _slideEntranceCount;
     if (count == 0) {
+      _entranceClock
+        ..stop()
+        ..value = 1.0;
       _toast('No entrances on this slide yet — animate an object first.');
       return;
     }
     final reduced = MediaQuery.of(context).disableAnimations;
     if (reduced) {
       _entranceClock.value = 1.0;
+      _toast('Preview is disabled by your reduced-motion setting.');
       return;
     }
     _entranceClock.duration =
@@ -100,6 +191,7 @@ class _TransitionsRow extends StatelessWidget {
   const _TransitionsRow({
     required this.kind,
     required this.onPick,
+    required this.onPreview,
     required this.onApplyAll,
   });
 
@@ -107,6 +199,7 @@ class _TransitionsRow extends StatelessWidget {
   final String kind;
 
   final ValueChanged<String> onPick;
+  final VoidCallback onPreview;
   final VoidCallback onApplyAll;
 
   @override
@@ -129,6 +222,26 @@ class _TransitionsRow extends StatelessWidget {
               ),
               const SizedBox(width: 8),
             ],
+            Tooltip(
+              message: kind == kTransitionCut
+                  ? 'Cut is instant; it has no motion to preview.'
+                  : 'Preview this slide’s arrival effect',
+              child: SizedBox(
+                height: 34,
+                child: FilledButton.tonalIcon(
+                  key: const ValueKey('transition_preview_button'),
+                  onPressed: onPreview,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    textStyle: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                  icon: const Icon(Icons.play_arrow, size: 16),
+                  label: const Text('Preview'),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
             // The deck-wide action rides the same strip: the current kind
             // on every slide, one undo step.
             SizedBox(
@@ -322,9 +435,9 @@ class _HelpSheet extends StatelessWidget {
                 _helpRow(Icons.palette_outlined, 'Design',
                     'design families, variants, slide backgrounds'),
                 _helpRow(Icons.swap_horiz, 'Transitions',
-                    'how each slide arrives when you present'),
+                    'choose an arrival per slide, preview it on the canvas, or apply it to all slides'),
                 _helpRow(Icons.animation, 'Animations',
-                    'entrance effects per object, staggered in draw order'),
+                    'choose an entrance per object; Preview replays the slide build in draw order'),
                 _helpRow(Icons.slideshow, 'Slide show',
                     'present fullscreen — swipe or tap the edges to advance'),
                 _helpRow(Icons.rate_review_outlined, 'Review',
