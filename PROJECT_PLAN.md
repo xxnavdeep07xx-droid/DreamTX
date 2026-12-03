@@ -20,15 +20,15 @@ Core pieces:
 
 ## 2. Working rules (standing)
 
-- **Branch:** `arena/937c19a3-dreamtx` only. Push only there; PRs only from there.
+- **Branch:** the session branch `arena/5771f5a1-dreamtx` only. Push only there; PRs only from there.
 - **One feature PR in flight at a time.** Each increment is PR-sized and CI-green before merge.
 - **CI is the only test oracle** (no local Flutter/Cargo). Keep static sweeps tight before pushing.
 - **Each merged increment:** update this file, comment the step on issue #11, and tag/release
   when the milestone asks for an APK.
 - **No core changes** unless the item says so (Wave 3 is the exception).
 - **Build, don't cut**: gaps are built (fast, scoped), not deleted.
-- **Timeline:** frontend completion in 2–5 days; backend (MCP / Worker deploy) after.
-  Project freeze **Dec 2 2026** (token expiry); launch **Dec 3 2026**.
+- **Timeline (reset 2026-12-03):** launch window 2026-12-03 → 2026-12-08, scope fixed by
+  section 7. v1.0.0 ships when section 7's L0–L4 checklist is green.
 
 ## 3. Roadmap (mirrors issue #11)
 
@@ -156,3 +156,74 @@ Last updated: 2026-11-29 (release v0.2.41).
 - [x] Design drawer: Design tab opens a docked drawer like Insert and Files (families, shuffle, variants, slide graphics and background)
 - [x] Release v0.2.41 — 3 per-ABI release-signed APKs on GitHub Release (tag v0.2.41, CI green)
 - [~] Wave 4 (ink→text/math dropped per user decision; LIVE present on hold — needs Cloudflare token)
+- [ ] **v1.0.0 launch — section 7 (L0–L4)**
+
+## 7. Launch plan — v1.0.0 (frozen scope)
+
+Locked 2026-12-03 with the user. Decisions of record: version **v1.0.0**; **feature
+freeze** (frozen backlog below); the Worker ships as a **deploy-ready package**
+(one-command deploy script + runbook + smoke checklist — the sandbox cannot reach
+Cloudflare, so the user runs the deploy on their own machine whenever they want it
+live; the v1 APK ships regardless); a few days are available for a deep QA pass
+before the tag.
+
+### Definition of launch ready
+
+A user can install the APK from GitHub Releases → create / edit / present / export
+decks → pair their own AI (ChatGPT, Claude, any MCP client) so the AI builds decks
+into the app through the MCP endpoint. **Nothing else is promised for v1.**
+
+### Increments (one in flight at a time; each PR-sized and CI-green)
+
+- [ ] **L0 — Plan lock.** This section lands on the session branch; stale branch
+  rule fixed; frozen backlog written. Exit: plan committed and agreed.
+- [ ] **L1 — QA sweep & bug hunt (the deep pass).** All suites green (core native +
+  wasm, worker MCP e2e, flutter widget suite). Static + manual-path hunt over the
+  critical chain: create deck → edit slides → export .pptx/.pdf → present → pairing
+  sheet. Only **P0** fixes allowed (crash, data loss, export corruption); everything
+  else goes to the frozen backlog. Exit: P0 list empty, CI green.
+- [ ] **L2 — M2 deploy-ready package.** `scripts/deploy-worker.sh` (idempotent:
+  build wasm → typecheck → `wrangler deploy` → smoke `/health`) + `worker/DEPLOY.md`
+  (Cloudflare setup, one-command deploy, post-deploy smoke checklist: pair from the
+  app → paste the MCP URL into a client → AI lands a slide live). Exit: a person
+  with a Cloudflare account goes zero → live MCP endpoint in under 15 minutes
+  following the doc.
+- [ ] **L3 — Docs & release truth.** README "What's in the app" reaches v1.0.0
+  reality (it still says v0.2.38); milestones reflect M2 = deploy-ready; known
+  limits unchanged (they are frozen v2 items). Exit: a new user knows exactly what
+  ships and what doesn't.
+- [ ] **L4 — v1.0.0 release.** Tag `v1.0.0` → CI builds the 3 per-ABI
+  release-signed APKs → release notes = launch notes (what's in, known limits,
+  deploy runbook link). Exit: APKs downloadable from Releases, notes published.
+
+**Definition of done:** L0–L4 checked. Nothing else merges before the tag.
+
+### The frozen backlog (post-v1 — the loop-breaker)
+
+Any idea that arrives during L0–L4 is written here and **not started**:
+
+1. Design tab customisation: theme colours, theme fonts, gradient/picture
+   backgrounds, custom slide size, motif choice (section 4b rows 3, 4, 6, 7, 12)
+2. `editor_screen.dart` decomposition (issue #5 staged approach)
+3. CJK metrics + PDF font embedding
+4. Media bytes embedded in PPTX/PDF
+5. Auto-layout collision avoidance
+6. Picture/pattern fills, image placeholders
+7. LIVE present (WebSocket presenting) — stays ON HOLD pending market feedback (Wave 4)
+8. Ink→shape arrow; composited ink plane (highlighter overlap darkening)
+9. Components: multi-instance per slide
+10. Transitions/animations written into PPTX/PDF
+11. Outline body editing; MCP tool for `hide_graphics`
+12. Any new ribbon tab, archetype, DNA family, or export format
+
+### Rules of engagement
+
+1. One increment in flight; PR-sized; CI-green before the next.
+2. Only P0 bugs (crash / data loss / export corruption) may interrupt the sequence.
+3. Every new idea → a frozen backlog entry. Launch code comes only from L0–L4.
+4. This plan changes only on an explicit user decision, recorded in this file.
+
+### Exit ramp (after the tag)
+
+The frozen backlog becomes the v1.x menu — the user picks from it; it is not a
+queue to drain.
