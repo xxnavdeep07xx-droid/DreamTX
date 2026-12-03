@@ -150,8 +150,7 @@ class _PresenterScreenState extends State<_PresenterScreen>
         .toList();
   }
 
-  Map<String, String> get _entranceKinds =>
-      (widget.deck['animations'] as Map?)?.cast<String, String>() ?? const {};
+  Map<String, String> get _entranceKinds => entranceKindsOf(widget.deck);
 
   Map<String, dynamic>? _layoutAt(int i) {
     final r = Bridge.command(
@@ -205,16 +204,23 @@ class _PresenterScreenState extends State<_PresenterScreen>
   /// touch the Transitions tab behave exactly as they always have); fade /
   /// zoom / rise jump and play their entrance; cut jumps silently.
   void _navTo(int target) {
+    if (_slides.isEmpty) return;
     if (target < 0) target = 0;
     if (target >= _slides.length) target = _slides.length - 1;
     if (target == _page) return;
-    final kind = transitionOf(widget.deck,
-        _slides.isEmpty ? null : _slides[target]['id']);
+    _pendingEnter = null;
+    _pendingEnterPage = -1;
+    final kind = transitionOf(widget.deck, _slides[target]['id']);
     switch (kind) {
       case kTransitionPush:
-        _pages.animateToPage(target,
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOutCubic);
+        if (MediaQuery.of(context).disableAnimations) {
+          _pages.jumpToPage(target);
+        } else {
+          _pages.animateToPage(target,
+              duration:
+                  const Duration(milliseconds: kTransitionPushDurationMs),
+              curve: Curves.easeOutCubic);
+        }
       case kTransitionCut:
         _pages.jumpToPage(target);
       default:
@@ -247,7 +253,8 @@ class _PresenterScreenState extends State<_PresenterScreen>
         _enterClock.value = 1.0;
       } else {
         _enterClock
-          ..duration = const Duration(milliseconds: 240)
+          ..duration =
+              const Duration(milliseconds: kTransitionEffectDurationMs)
           ..forward(from: 0);
       }
     }

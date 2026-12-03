@@ -15,9 +15,9 @@ import 'smoke_test.dart' as smoke;
 
 /// The Transitions tab — the formerly dead ribbon tab is now a real surface:
 /// per-slide arrival kinds (app-owned `deck['transitions']`, the sections
-/// carry contract), carried through engine round-trips, one undo step a
-/// pick, and the presenter honors the target slide's kind (push keeps the
-/// classic slide-along; fade / zoom / rise land through their own entrance).
+/// carry contract), a non-destructive editor preview, one undo step a pick,
+/// and presenter playback that honors the target slide's kind (push keeps
+/// the classic slide-along; fade / zoom / rise land through their entrance).
 void main() {
   late Directory tmp;
 
@@ -91,10 +91,63 @@ void main() {
     for (final label in ['Push', 'Fade', 'Zoom', 'Rise', 'Cut']) {
       expect(find.text(label), findsOneWidget, reason: '$label chip renders');
     }
+    expect(find.text('Preview'), findsOneWidget);
     expect(find.text('All slides'), findsOneWidget);
     expect(chip(tester, 'push').selected, isTrue,
         reason: 'the untouched default is selected');
     expect(chip(tester, 'fade').selected, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Preview replays the selected transition without editing the deck',
+      (tester) async {
+    await pumpEditor(tester);
+    await openTab(tester, 'Transitions');
+    final fadeChip = find.byKey(const ValueKey('transition_chip_fade'));
+    await tester.ensureVisible(fadeChip);
+    await tester.pumpAndSettle();
+    await tester.tap(fadeChip);
+    await tester.pumpAndSettle();
+    final previewButton =
+        find.byKey(const ValueKey('transition_preview_button'));
+    await tester.ensureVisible(previewButton);
+    await tester.pumpAndSettle();
+    await tester.tap(previewButton);
+    await tester.pump();
+    final opacityFinder =
+        find.byKey(const ValueKey('transition_preview_opacity'));
+    expect(opacityFinder, findsOneWidget,
+        reason: 'Fade is previewed on the editor stage');
+    expect(tester.widget<Opacity>(opacityFinder).opacity, lessThan(1.0));
+    await tester.pumpAndSettle();
+    expect(opacityFinder, findsNothing,
+        reason: 'the stage returns to its normal interactive state');
+    expect(chip(tester, 'fade').selected, isTrue,
+        reason: 'preview is not a deck edit and keeps the chosen transition');
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(chip(tester, 'push').selected, isTrue,
+        reason: 'preview adds no extra undo step');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Cut explains that it is instantaneous when previewed',
+      (tester) async {
+    await pumpEditor(tester);
+    await openTab(tester, 'Transitions');
+    final cutChip = find.byKey(const ValueKey('transition_chip_none'));
+    await tester.ensureVisible(cutChip);
+    await tester.pumpAndSettle();
+    await tester.tap(cutChip);
+    await tester.pumpAndSettle();
+    final previewButton =
+        find.byKey(const ValueKey('transition_preview_button'));
+    await tester.ensureVisible(previewButton);
+    await tester.pumpAndSettle();
+    await tester.tap(previewButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Cut is instant — there is no motion to preview.'),
+        findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

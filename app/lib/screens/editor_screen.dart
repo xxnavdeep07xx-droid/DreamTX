@@ -108,6 +108,12 @@ class _EditorScreenState extends State<EditorScreen>
   late final AnimationController _entranceClock =
       AnimationController(vsync: this, value: 1.0);
 
+  /// The Transitions tab's non-destructive stage preview. Idle at 1; a
+  /// preview briefly applies the selected slide's arrival effect without
+  /// changing the deck or selecting another slide.
+  late final AnimationController _transitionPreviewClock =
+      AnimationController(vsync: this, value: 1.0);
+
   /// Draw C: where the Draw island sits and what it shows (per device).
   IslandPlacement _island = const IslandPlacement();
   Map<String, dynamic>? _layout;
@@ -331,6 +337,7 @@ class _EditorScreenState extends State<EditorScreen>
     WidgetsBinding.instance.removeObserver(this);
     _inkReplay.dispose();
     _entranceClock.dispose();
+    _transitionPreviewClock.dispose();
     _removeTypingToolbar();
     _disposeTextSession();
     _objectCommitDebounce?.cancel();
@@ -346,6 +353,12 @@ class _EditorScreenState extends State<EditorScreen>
   void didUpdateWidget(EditorScreen old) {
     super.didUpdateWidget(old);
     if (identical(widget.deck, old.deck)) return;
+    _transitionPreviewClock
+      ..stop()
+      ..value = 1.0;
+    _entranceClock
+      ..stop()
+      ..value = 1.0;
     _removeTypingToolbar();
     _disposeTextSession();
     _objectCommitDebounce?.cancel();
