@@ -112,7 +112,7 @@ extension _EditorMotionFlow on _EditorScreenState {
               ),
             );
           default:
-            return built!;
+            return built;
         }
         return IgnorePointer(ignoring: true, child: stage);
       },
