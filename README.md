@@ -9,7 +9,7 @@
 | App (UI) | Flutter (Android v1) |
 | Core (engine) | Rust — one crate, two targets: native (FFI into Flutter) + wasm (inside the Worker) |
 | Server | Cloudflare Worker (thin TS MCP glue + wasm engine), Durable Objects for deck state |
-| Protocol | MCP over Streamable HTTP (+ SSE fallback) |
+| Protocol | MCP over Streamable HTTP (POST; SSE is not implemented yet) |
 
 ## Layout
 
@@ -37,7 +37,7 @@ and color. Three curated deck DNAs ship in v1 — **Swiss editorial** (default),
 pacing governor (no same archetype twice in a row, density rhythm, whitespace
 budget) so decks never look template-stamped.
 
-## What's in the app (v0.2.38)
+## What's in the app (v0.2.41)
 
 **Look** — dark studio theme (black chrome, charcoal surfaces, red accents,
 one purple→pink→orange signature gradient on create actions and the live
@@ -133,12 +133,12 @@ refuses updates across signers).
   pdf exporters with real object content, JSON command protocol, FFI + wasm
   exports; font metrics as a pre-generated ~130 KB advance table (DejaVu TTFs
   and ttf-parser dropped — same widths, slimmer binaries); smoke tests.
-- Worker: full MCP (initialize/tools list/call) over Streamable HTTP + SSE,
+- Worker: MCP (initialize/tools list/call) over Streamable HTTP POST,
   pairing Registry DO (code+secret, TTL, attempt limiting), Deck DO with
-  hibernating WebSocket broadcast and version log. Not yet deployed.
-- Flutter: everything under "What's in the app" above; the widget suite
-  (256 tests — 238 at v0.2.40 plus the motion suite's 18) keeps the
-  contracts.
+  hibernating WebSocket broadcast and version log. SSE is not implemented;
+  the Worker is not yet deployed.
+- Flutter: everything under "What's in the app" above; the widget/unit
+  suite protects the UI contracts.
 - CI: cargo test (native + wasm32), worker typecheck + end-to-end MCP flow
   against a local workerd, flutter analyze + widget tests, resolved-pin and
   lock-drift gates, per-ABI release-signed APK on tags.
@@ -165,24 +165,28 @@ refuses updates across signers).
 ## Milestones
 
 - **M0** scaffold + green CI
-- **M1** installable APK from GitHub Releases — done (v0.1.0 → v0.2.38;
+- **M1** installable APK from GitHub Releases — done (v0.1.0 → v0.2.41;
   release-signed since v0.2.1, per-ABI since v0.2.36)
 - **M2** Worker deployed (needs Cloudflare token) + MCP end-to-end = **v1**
 
 ## Local dev
 
 ```bash
-# Rust core tests
-cd core && cargo test
-# wasm target
-cargo build --target wasm32-unknown-unknown --features wasm --release
-# Worker typecheck
-cd worker && npm install && npx tsc --noEmit
+# Run these from the repository root.
+# Rust core tests and the raw wasm target build
+(cd core && cargo test)
+(cd core && cargo build --target wasm32-unknown-unknown --features wasm --release)
+
+# Worker typecheck + local MCP flow (requires Rust, wasm32 target, and wasm-pack)
+# Install wasm-pack once with: cargo install wasm-pack --locked
+(cd worker && npm install && npm run build:wasm && npx tsc --noEmit && node --test test/)
+
 # Flutter app (first time generates android/)
-cd app && flutter create --org com.dreamtx . && flutter pub get
-# Rust .so for android (needs NDK + cargo-ndk)
+(cd app && flutter create --org com.dreamtx . && flutter pub get)
+
+# Rust .so for Android (needs NDK + cargo-ndk)
 ./scripts/build-android.sh
-flutter run
+(cd app && flutter run)
 ```
 
 The layout solver's font metrics ship as a generated advance table —

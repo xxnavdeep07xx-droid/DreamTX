@@ -406,6 +406,41 @@ void main() {
     expect(store.lastSaveErrors, isEmpty);
   });
 
+  test('saves: path-like deck IDs are encoded and cannot overwrite files outside the deck store', () async {
+    _mockStorage(dir: tmp.path);
+    final store = await DeckStore.open();
+    final protected = File('${tmp.path}/victim.json')..writeAsStringSync('keep');
+    final deck = _deckFixture('../victim', 'Path-like deck', 1);
+
+    await store.save(deck);
+    await store.flushPendingWrites();
+
+    expect(await protected.readAsString(), 'keep');
+    final files = Directory('${tmp.path}/decks')
+        .listSync()
+        .whereType<File>()
+        .toList();
+    expect(files, hasLength(1));
+    expect(files.single.uri.pathSegments.last, startsWith('~'));
+    final scan = await store.scan();
+    expect(scan.decks.single['id'], '../victim');
+
+    await store.delete('../victim');
+    expect(await protected.readAsString(), 'keep');
+    expect(Directory('${tmp.path}/decks').listSync(), isEmpty);
+  });
+
+  test('saves: invalid deck IDs are rejected instead of aliasing an unknown file', () async {
+    _mockStorage(dir: tmp.path);
+    final store = await DeckStore.open();
+    final missing = _deckFixture('', 'Missing ID', 1);
+    final oversized = _deckFixture('x' * 129, 'Oversized ID', 1);
+
+    await expectLater(store.save(missing), throwsA(isA<ArgumentError>()));
+    await expectLater(store.save(oversized), throwsA(isA<ArgumentError>()));
+    expect(Directory('${tmp.path}/decks').listSync(), isEmpty);
+  });
+
   test('saves: a failed write keeps the previous valid file, cleans its temp, and later saves recover', () async {
     _mockStorage(dir: tmp.path);
     final store = await DeckStore.open();

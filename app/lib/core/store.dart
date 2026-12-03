@@ -30,6 +30,44 @@ class DeckStore {
 
   static DeckStore? _cached;
 
+  // A deck ID is not a path. Keep ordinary engine IDs readable on disk, but
+  // encode anything else as one safe filename component. The byte cap keeps
+  // even the encoded form below common filesystem filename limits.
+  static const int _maxDeckIdBytes = 128;
+
+  static bool _canUseDirectFileName(String id) {
+    if (id.isEmpty || id.length > _maxDeckIdBytes || id == '.' || id == '..') {
+      return false;
+    }
+    return id.codeUnits.every((unit) =>
+        (unit >= 0x30 && unit <= 0x39) ||
+        (unit >= 0x41 && unit <= 0x5a) ||
+        (unit >= 0x61 && unit <= 0x7a) ||
+        unit == 0x2e ||
+        unit == 0x5f ||
+        unit == 0x2d);
+  }
+
+  static String _fileNameForId(String id) {
+    if (_canUseDirectFileName(id)) return '$id.json';
+    final encoded = base64Url.encode(utf8.encode(id)).replaceAll('=', '');
+    // '~' is excluded from direct filenames, so the encoded namespace cannot
+    // collide with a deck whose literal ID happens to resemble base64url.
+    return '~$encoded.json';
+  }
+
+  static ArgumentError _invalidId(Object? id) => ArgumentError.value(
+        id,
+        'deck.id',
+        'must be a non-empty string of at most $_maxDeckIdBytes UTF-8 bytes',
+      );
+
+  static bool _hasUsableId(Object? value) {
+    if (value is! String || value.isEmpty) return false;
+    final bytes = utf8.encode(value);
+    return bytes.length <= _maxDeckIdBytes && utf8.decode(bytes) == value;
+  }
+
   // ---- bounds & test seams --------------------------------------------------
 
   /// Bound on the path_provider platform-channel call inside [open]. The
@@ -155,7 +193,9 @@ class DeckStore {
   /// strictly in order (latest snapshot wins); the returned future completes
   /// when this particular write lands, and rethrows if it failed.
   Future<void> save(Map<String, dynamic> deck) {
-    final id = (deck['id'] ?? 'unknown').toString();
+    final rawId = deck['id'];
+    if (!_hasUsableId(rawId)) return Future<void>.error(_invalidId(rawId));
+    final id = rawId as String;
     final safe = Map<String, dynamic>.from(deck)..remove('__file');
     final payload = const JsonEncoder.withIndent('  ').convert(safe);
     final prev = _chains[id] ?? Future<void>.value();
@@ -175,8 +215,9 @@ class DeckStore {
     }
     // Deleted while queued: this save is dead, never resurrect the deck.
     if (_tombstones.contains(id)) return;
-    final file = File('${_dir.path}/$id.json');
-    final tmp = File('${_dir.path}/.$id.json.tmp'); // same directory: the
+    final fileName = _fileNameForId(id);
+    final file = File('${_dir.path}/$fileName');
+    final tmp = File('${_dir.path}/.$fileName.tmp'); // same directory: the
     // rename below is then atomic within one filesystem.
     try {
       await tmp.writeAsString(payload, flush: true);
@@ -213,6 +254,7 @@ class DeckStore {
   /// recreate the file. Throws if the file cannot be removed — callers
   /// surface that instead of a silent "deleted" that lied.
   Future<void> delete(String id) async {
+    if (!_hasUsableId(id)) throw _invalidId(id);
     _tombstones.add(id);
     final tail = _chains[id];
     if (tail != null) {
@@ -220,7 +262,7 @@ class DeckStore {
         await tail;
       } catch (_) {}
     }
-    final file = File('${_dir.path}/$id.json');
+    final file = File('${_dir.path}/${_fileNameForId(id)}');
     try {
       if (await file.exists()) await file.delete();
     } catch (e, st) {

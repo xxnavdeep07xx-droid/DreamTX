@@ -203,31 +203,46 @@ extension _EditorDesignFlow on _EditorScreenState {
     );
     final path = file?.path;
     if (path == null) return; // dismissed — nothing to do
+
     Map<String, dynamic>? deck;
     try {
       final decoded = jsonDecode(await File(path).readAsString());
       if (decoded is Map<String, dynamic>) deck = decoded;
-    } catch (_) {}
-    if (deck == null ||
-        (deck['slides'] is! List) ||
-        (deck['dna'] is! Map && deck['dna'] == null)) {
-      _toast('That file is not a DreamTX deck (.json) — nothing was opened.');
+    } catch (e) {
+      print('[deck-import] could not read selected JSON: $e');
+    }
+    final problem = deckImportProblem(deck);
+    if (problem != null) {
+      _toast('$problem Nothing was opened.');
       return;
     }
-    // Importing never overwrites: a colliding id gets a fresh one under its
-    // own file, the original deck on this device stays untouched.
-    final imported = Map<String, dynamic>.from(deck);
-    final store = await DeckStore.open();
-    final ids = (await store.scan()).decks.map((d) => d['id'].toString()).toSet();
-    var id = imported['id'].toString();
-    if (id.isEmpty || ids.contains(id)) {
-      id = 'd${DateTime.now().millisecondsSinceEpoch}';
-      imported['id'] = id;
+
+    // Normalize an unsafe/missing ID before the core deserializes the deck.
+    // The engine is the authority on the full deck schema; this read-only
+    // command catches malformed nested slide/content data before it reaches
+    // the editor or local store.
+    var imported = prepareImportedDeck(deck!, const <String>{});
+    final validation = Bridge.command({'op': 'resolve_dna', 'deck': imported});
+    if (validation['ok'] != true) {
+      print('[deck-import] deck-core rejected the selected file: ${validation['error']}');
+      _toast('That file is not a valid DreamTX deck (.json). Nothing was opened.');
+      return;
     }
+
+    // Importing never overwrites: a colliding ID gets a fresh 128-bit ID.
+    // The store also encodes any non-portable ID before building a path, as
+    // defense in depth for remote or legacy deck payloads.
     try {
+      final store = await DeckStore.open();
+      final scan = await store.scan();
+      final ids = <String>{
+        for (final existing in scan.decks)
+          if (existing['id'] is String) existing['id'] as String,
+      };
+      imported = prepareImportedDeck(imported, ids);
       await store.save(imported);
-    } catch (e) {
-      print('[deck-store] import could not be written: $e');
+    } catch (e, st) {
+      print('[deck-store] import could not be written: $e\n$st');
       _toast('Storage is not answering — the deck was not opened.');
       return;
     }
