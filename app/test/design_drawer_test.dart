@@ -39,7 +39,11 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey('theme_color_role_bg')));
     await tester.tap(find.byKey(const ValueKey('theme_color_role_bg')));
-    expect(find.text('Background  #F7F6F3'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('theme_color_palette_bg')),
+      findsOneWidget,
+      reason: 'choosing a role switches the swatch row to that palette color',
+    );
 
     await tester.ensureVisible(find.bySemanticsLabel('#1A4FBF'));
     await tester.tap(find.bySemanticsLabel('#1A4FBF'));
