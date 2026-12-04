@@ -182,12 +182,11 @@ into the app through the MCP endpoint. **Nothing else is promised for v1.**
   critical chain: create deck → edit slides → export .pptx/.pdf → present → pairing
   sheet. Only **P0** fixes allowed (crash, data loss, export corruption); everything
   else goes to the frozen backlog. Exit: P0 list empty, CI green.
-- [ ] **L2 — M2 deploy-ready package.** `scripts/deploy-worker.sh` (idempotent:
-  build wasm → typecheck → `wrangler deploy` → smoke `/health`) + `worker/DEPLOY.md`
-  (Cloudflare setup, one-command deploy, post-deploy smoke checklist: pair from the
-  app → paste the MCP URL into a client → AI lands a slide live). Exit: a person
-  with a Cloudflare account goes zero → live MCP endpoint in under 15 minutes
-  following the doc.
+- [~] **L2 — M2 deploy-ready package.** `scripts/deploy-worker.sh` now installs the
+  locked dependencies, builds wasm, typechecks, runs the local MCP flow, deploys,
+  and smoke-checks `/health`; `worker/DEPLOY.md` covers auth, pairing, rollback, and
+  production smoke steps. Exit still requires a user-owned authenticated deployment
+  and live end-to-end verification with an AI client.
 - [ ] **L3 — Docs & release truth.** README "What's in the app" reaches v1.0.0
   reality (it still says v0.2.38); milestones reflect M2 = deploy-ready; known
   limits unchanged (they are frozen v2 items). Exit: a new user knows exactly what
