@@ -523,7 +523,7 @@ extension _EditorInsertFlow on _EditorScreenState {
     if (id == null) return;
     final existing = (_deck['imageMeta'] as Map?)?[id];
     // Same-value commits (a slider's trailing onChangeEnd, an untouched
-    // alt field) must not stack undo steps.
+  // alt field) must not stack undo steps.
     if (jsonEncode(existing ?? const <String, dynamic>{}) ==
         jsonEncode(entry ?? const <String, dynamic>{})) {
       return;
