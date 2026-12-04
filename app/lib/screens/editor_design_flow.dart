@@ -12,7 +12,12 @@ extension _EditorDesignFlow on _EditorScreenState {
     if (choice == current) return;
     final r =
         Bridge.command({'op': 'apply_dna', 'deck': _deck, 'change': choice});
-    if (r['ok'] == true && r['deck'] is Map) _mutate(r['deck'] as Map);
+    if (r['ok'] == true && r['deck'] is Map) {
+      _mutate(r['deck'] as Map);
+    } else {
+      // A dead family switch with no word is a broken button — speak up.
+      _toast('Could not apply the design: ${r['error']}');
+    }
   }
 
   /// Design tab: a strip of this family's variants. Each entry is a seed and
@@ -37,7 +42,11 @@ extension _EditorDesignFlow on _EditorScreenState {
   void _pickVariant(int seed) {
     if (seed == _deckSeed) return;
     final r = Bridge.command({'op': 'set_dna_variant', 'deck': _deck, 'seed': seed});
-    if (r['ok'] == true && r['deck'] is Map) _mutate(r['deck'] as Map);
+    if (r['ok'] == true && r['deck'] is Map) {
+      _mutate(r['deck'] as Map);
+    } else {
+      _toast('Could not apply the variant: ${r['error']}');
+    }
   }
 
   /// Design tab: the current slide's own background (6 hex digits), or null
