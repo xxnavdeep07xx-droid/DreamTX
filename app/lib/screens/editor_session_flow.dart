@@ -276,6 +276,11 @@ extension _EditorSessionFlow on _EditorScreenState {
     });
     if (r['ok'] == true && r['deck'] is Map) {
       _mutate(r['deck'] as Map);
+    } else {
+      // A stroke that silently vanishes at finger-lift reads as the app
+      // eating input — surface the failure (undo can't recover what was
+      // never added).
+      _toast('Could not save the stroke: ${r['error']}');
     }
   }
 
@@ -402,6 +407,10 @@ extension _EditorSessionFlow on _EditorScreenState {
     });
     if (r['ok'] == true && r['deck'] is Map) {
       _setDeck(r['deck'] as Map);
+    } else {
+      // The doc already shows locally; if the engine round-trip fails it
+      // never persists — the user must know their words are at risk.
+      _toast('Could not save your text: ${r['error']}');
     }
   }
 
@@ -483,8 +492,8 @@ extension _EditorSessionFlow on _EditorScreenState {
       // If the typing state was what stood the sheet down (the keyboard
       // covered it), ending it rises the sheet back through the same
       // entrance a tab arrival uses — slide up from behind the navbar,
-      // frozen strip footprint, post-frame flip into place. Only when the
-      // sheet's tab is still the active one (a tab switch's own exit
+      // frozen strip footprint, post-frame flip into place. Only when
+      // the sheet's tab is still the active one (a tab switch's own exit
       // machinery owns the layer otherwise).
       if (_sheetHiddenForTyping) {
         _sheetHiddenForTyping = false;

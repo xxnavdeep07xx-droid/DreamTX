@@ -159,6 +159,9 @@ extension _EditorSlideFlow on _EditorScreenState {
     if (r['ok'] == true && r['deck'] is Map) {
       _mutate(r['deck'] as Map);
       _gotoSlide(target);
+    } else {
+      // Move failing silently reads as a dead button — say what happened.
+      _toast('Could not move: ${r['error']}');
     }
   }
 

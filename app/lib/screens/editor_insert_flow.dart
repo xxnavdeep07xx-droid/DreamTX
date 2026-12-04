@@ -26,6 +26,10 @@ extension _EditorInsertFlow on _EditorScreenState {
       });
       if (r['ok'] == true && r['deck'] is Map) {
         _setDeck(r['deck'] as Map);
+      } else {
+        // Style edits are already visible locally; a failed commit never
+        // persists — tell the user instead of silently losing them.
+        _toast('Could not save: ${r['error']}');
       }
     });
     if (mounted) _setState(() {});
