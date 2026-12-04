@@ -668,6 +668,9 @@ extension _EditorBuildFlow on _EditorScreenState {
                                       hideGraphics: _slideHidesGraphics,
                                       onToggleGraphics: _toggleSlideGraphics,
                                       palette: _deckPalette.toList(),
+                                      themeColors: _dnaHexes,
+                                      themeOverrides: _themeColorOverrides,
+                                      onThemeColor: _setThemeColor,
                                       slideBackground: _slideBackground,
                                       onBackground: (hex) =>
                                           _setSlideBackground(hex),

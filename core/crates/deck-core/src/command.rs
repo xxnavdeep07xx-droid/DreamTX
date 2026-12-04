@@ -64,6 +64,14 @@ pub enum Command {
     ResolveDna {
         deck: Deck,
     },
+    /// Set or clear one custom deck theme color. `key` is one of bg, surface,
+    /// fg, muted, or accent. A null color restores that role to the DNA.
+    SetDnaPaletteColor {
+        deck: Deck,
+        key: String,
+        #[serde(default)]
+        color: Option<String>,
+    },
     /// Change the deck's slide-frame aspect. Objects re-frame with the
     /// change: x and w scale to the new frame width (y and h are untouched —
     /// the design height is the same 720 in every aspect). The caller shows
@@ -452,7 +460,7 @@ pub fn execute(req: &str) -> Value {
                 id: format!("d{:x}", seed & 0xFFFF_FFFF),
                 title: title.clone(),
                 version: 1,
-                dna: Dna { family: fam, seed },
+                dna: Dna { family: fam, seed, palette_overrides: Default::default() },
                 aspect: "16:9".into(),
                 slides: Vec::new(),
                 components: Vec::new(),
@@ -536,7 +544,7 @@ pub fn execute(req: &str) -> Value {
                 "next_variant" => next_variant(&deck.dna),
                 "next_family" => cycle_family(&deck.dna),
                 other => match parse_family(other) {
-                    Some(f) => Dna { family: f, seed: deck.dna.seed },
+                    Some(f) => Dna { family: f, seed: deck.dna.seed, palette_overrides: deck.dna.palette_overrides.clone() },
                     None => return json!({ "ok": false, "error": format!("unknown change '{other}'") }),
                 },
             };
@@ -548,6 +556,30 @@ pub fn execute(req: &str) -> Value {
         // muted/accent the layouts render with.
         Command::ResolveDna { deck } => {
             json!({ "ok": true, "dna": resolve(&deck.dna) })
+        }
+        Command::SetDnaPaletteColor { mut deck, key, color } => {
+            let key = key.trim().to_ascii_lowercase();
+            if !["bg", "surface", "fg", "muted", "accent"].contains(&key.as_str()) {
+                return json!({ "ok": false, "error": format!("unknown theme color '{key}'") });
+            }
+            let color = match color {
+                Some(c) => {
+                    let h = c.trim().trim_start_matches('#').to_ascii_uppercase();
+                    if h.len() != 6 || !h.chars().all(|ch| ch.is_ascii_hexdigit()) {
+                        return json!({ "ok": false, "error": format!("bad color '{c}' — use 6 hex digits") });
+                    }
+                    Some(h)
+                }
+                None => None,
+            };
+            if let Some(hex) = color {
+                deck.dna.palette_overrides.insert(key, hex);
+            } else {
+                deck.dna.palette_overrides.remove(&key);
+            }
+            let dna = resolve(&deck.dna);
+            deck.version += 1;
+            json!({ "ok": true, "deck": deck, "dna": dna })
         }
         Command::SetSlideBackground { mut deck, slide_id, color, apply_all } => {
             let color = match color {
@@ -578,12 +610,12 @@ pub fn execute(req: &str) -> Value {
             // Seeds stay within 53 bits: the app's JSON decoder keeps integers
             // that size exact, and a full u64 would come back as a double.
             let safe = |seed: u64| seed & ((1u64 << 53) - 1);
-            let mut dna = Dna { family: deck.dna.family, seed: safe(deck.dna.seed) };
+            let mut dna = Dna { family: deck.dna.family, seed: safe(deck.dna.seed), palette_overrides: deck.dna.palette_overrides.clone() };
             let mut variants = Vec::with_capacity(n);
             for i in 0..n {
                 if i > 0 {
                     let next = next_variant(&dna);
-                    dna = Dna { family: next.family, seed: safe(next.seed) };
+                    dna = Dna { family: next.family, seed: safe(next.seed), palette_overrides: deck.dna.palette_overrides.clone() };
                 }
                 variants.push(json!({ "seed": dna.seed, "palette": resolve(&dna).palette }));
             }
@@ -990,7 +1022,7 @@ mod tests {
             id: "d_test".into(),
             title: "T".into(),
             version: 3,
-            dna: Dna { family: DnaFamily::SwissEditorial, seed: 11 },
+            dna: Dna { family: DnaFamily::SwissEditorial, seed: 11, palette_overrides: Default::default() },
             aspect: "16:9".into(),
             slides: vec![Slide {
                 background: None,
@@ -1043,6 +1075,54 @@ mod tests {
         assert_eq!(r["ok"], true);
         assert_eq!(r["deck"]["slides"].as_array().map(Vec::len), Some(1));
         assert_eq!(r["deck"]["slides"][0]["archetype"], "cover");
+    }
+
+    #[test]
+    fn custom_theme_colors_persist_resolve_and_reset() {
+        let deck = serde_json::to_value(deck_with_object()).unwrap();
+        let set = execute(&json!({
+            "op": "set_dna_palette_color",
+            "deck": deck,
+            "key": "accent",
+            "color": "#1a4fbf"
+        }).to_string());
+        assert_eq!(set["ok"], true);
+        assert_eq!(set["deck"]["dna"]["palette_overrides"]["accent"], "1A4FBF");
+        assert_eq!(set["dna"]["palette"]["accent"], "1A4FBF");
+
+        // Family and variant changes retain user choices rather than silently
+        // replacing them with a generated DNA value.
+        let family = execute(&json!({
+            "op": "apply_dna",
+            "deck": set["deck"],
+            "change": "bold"
+        }).to_string());
+        assert_eq!(family["ok"], true);
+        assert_eq!(family["dna"]["palette"]["accent"], "1A4FBF");
+
+        let reset = execute(&json!({
+            "op": "set_dna_palette_color",
+            "deck": family["deck"],
+            "key": "accent",
+            "color": null
+        }).to_string());
+        assert_eq!(reset["ok"], true);
+        assert!(reset["deck"]["dna"].get("palette_overrides").is_none());
+        assert_ne!(reset["dna"]["palette"]["accent"], "1A4FBF");
+    }
+
+    #[test]
+    fn custom_theme_colors_validate_names_and_hex() {
+        let deck = serde_json::to_value(deck_with_object()).unwrap();
+        for (key, color) in [("unknown", "FFFFFF"), ("accent", "oops")] {
+            let r = execute(&json!({
+                "op": "set_dna_palette_color",
+                "deck": deck,
+                "key": key,
+                "color": color
+            }).to_string());
+            assert_eq!(r["ok"], false);
+        }
     }
 
     #[test]

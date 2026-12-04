@@ -1068,7 +1068,7 @@ pub(crate) mod tests {
             id: "d".into(),
             title: "T".into(),
             version: 1,
-            dna: Dna { family: DnaFamily::SwissEditorial, seed: 3 },
+            dna: Dna { family: DnaFamily::SwissEditorial, seed: 3, palette_overrides: Default::default() },
             aspect: "16:9".into(),
             slides: vec![Slide {
                 background: None,

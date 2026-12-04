@@ -50,6 +50,9 @@ class DesignDrawer extends StatelessWidget {
     required this.slideBackground,
     required this.onBackground,
     required this.onApplyAll,
+    this.themeColors = const {},
+    this.themeOverrides = const {},
+    this.onThemeColor,
     this.bottomInset = 0,
     this.onDragUpdate,
     this.onDragSettle,
@@ -82,6 +85,12 @@ class DesignDrawer extends StatelessWidget {
   final String? slideBackground;
   final void Function(String? hex) onBackground;
   final void Function(String? hex) onApplyAll;
+
+  /// Current resolved palette and explicit user overrides. When
+  /// [onThemeColor] is provided the drawer exposes the theme color editor.
+  final Map<String, String> themeColors;
+  final Map<String, String> themeOverrides;
+  final void Function(String key, String? hex)? onThemeColor;
 
   /// The overlay clearance at the sheet's bottom (the filmstrip tray), kept
   /// as scroll padding so the last section can always scroll clear of it.
@@ -231,6 +240,16 @@ class DesignDrawer extends StatelessWidget {
                         ),
                     ],
                   ),
+                  if (onThemeColor != null) ...[
+                    const SizedBox(height: 16),
+                    const _SectionLabel('Theme colors'),
+                    _ThemeColorEditor(
+                      colors: palette,
+                      current: themeColors,
+                      overrides: themeOverrides,
+                      onPick: onThemeColor!,
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   const _SectionLabel('Background'),
                   Wrap(
@@ -287,6 +306,102 @@ class DesignDrawer extends StatelessWidget {
       label: '#$hex',
       selected: slideBackground == hex,
       onTap: () => onBackground(hex),
+    );
+  }
+}
+
+/// A compact role picker for deck-wide DNA palette overrides. Colors are
+/// edited per role and saved on the deck, not applied to one slide only.
+class _ThemeColorEditor extends StatefulWidget {
+  const _ThemeColorEditor({
+    required this.colors,
+    required this.current,
+    required this.overrides,
+    required this.onPick,
+  });
+
+  final List<Color> colors;
+  final Map<String, String> current;
+  final Map<String, String> overrides;
+  final void Function(String key, String? hex) onPick;
+
+  @override
+  State<_ThemeColorEditor> createState() => _ThemeColorEditorState();
+}
+
+class _ThemeColorEditorState extends State<_ThemeColorEditor> {
+  static const _roles = <(String, String)>[
+    ('bg', 'Background'),
+    ('surface', 'Surface'),
+    ('fg', 'Text'),
+    ('muted', 'Muted'),
+    ('accent', 'Accent'),
+  ];
+
+  String _selected = 'accent';
+
+  @override
+  Widget build(BuildContext context) {
+    final label = _roles.firstWhere((role) => role.$1 == _selected).$2;
+    final value = widget.current[_selected];
+    final colors = <Color>[];
+    final seen = <String>{};
+    for (final color in widget.colors) {
+      final hex = colorToHex(color);
+      if (seen.add(hex)) colors.add(color);
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final (key, title) in _roles)
+              ChoiceChip(
+                key: ValueKey('theme_color_role_$key'),
+                label: Text(title),
+                selected: _selected == key,
+                onSelected: (_) => setState(() => _selected = key),
+                visualDensity: VisualDensity.compact,
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                '$label${value == null ? '' : '  #$value'}',
+                style: const TextStyle(fontSize: 11, color: kText2),
+              ),
+            ),
+            if (widget.overrides.containsKey(_selected))
+              TextButton.icon(
+                key: ValueKey('theme_color_reset_$_selected'),
+                onPressed: () => widget.onPick(_selected, null),
+                icon: const Icon(Icons.refresh, size: 14),
+                label: const Text('Reset'),
+              ),
+          ],
+        ),
+        Wrap(
+          key: ValueKey('theme_color_palette_$_selected'),
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final color in colors)
+              DesignSwatch(
+                key: ValueKey('theme_color_swatch_${colorToHex(color)}'),
+                bg: color,
+                label: '#${colorToHex(color)}',
+                selected: value == colorToHex(color),
+                onTap: () => widget.onPick(_selected, colorToHex(color)),
+              ),
+          ],
+        ),
+      ],
     );
   }
 }

@@ -1304,7 +1304,7 @@ mod tests {
             id: "d".into(),
             title: "T".into(),
             version: 1,
-            dna: Dna { family: DnaFamily::MagazineSerif, seed: 9 },
+            dna: Dna { family: DnaFamily::MagazineSerif, seed: 9, palette_overrides: Default::default() },
             aspect: "16:9".into(),
             slides: vec![
                 slide(
@@ -1333,7 +1333,7 @@ mod tests {
             id: "d".into(),
             title: "T".into(),
             version: 1,
-            dna: Dna { family: DnaFamily::MagazineSerif, seed: 9 },
+            dna: Dna { family: DnaFamily::MagazineSerif, seed: 9, palette_overrides: Default::default() },
             aspect: "16:9".into(),
             slides: vec![
                 Slide {
@@ -1371,7 +1371,7 @@ mod tests {
             id: "d43".into(),
             title: "T".into(),
             version: 1,
-            dna: Dna { family: DnaFamily::SwissEditorial, seed: 5 },
+            dna: Dna { family: DnaFamily::SwissEditorial, seed: 5, palette_overrides: Default::default() },
             aspect: "4:3".into(),
             slides: vec![Slide {
                 background: None,
@@ -1394,7 +1394,7 @@ mod tests {
             id: "d".into(),
             title: "T".into(),
             version: 1,
-            dna: Dna { family: DnaFamily::SwissEditorial, seed: 3 },
+            dna: Dna { family: DnaFamily::SwissEditorial, seed: 3, palette_overrides: Default::default() },
             aspect: "16:9".into(),
             slides: vec![Slide {
                 background: None,
@@ -1513,7 +1513,7 @@ mod tests {
             id: "d".into(),
             title: "T".into(),
             version: 1,
-            dna: Dna { family: DnaFamily::SwissEditorial, seed: 3 },
+            dna: Dna { family: DnaFamily::SwissEditorial, seed: 3, palette_overrides: Default::default() },
             aspect: "16:9".into(),
             slides: vec![Slide {
                 background: None,
