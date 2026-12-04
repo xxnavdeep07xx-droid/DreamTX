@@ -196,14 +196,14 @@ into the app through the MCP endpoint. **Nothing else is promised for v1.**
   release-signed APKs → release notes = launch notes (what's in, known limits,
   deploy runbook link). Exit: APKs downloadable from Releases, notes published.
 
-**Definition of done:** L0–L4 checked. Nothing else merges before the tag.
+**Definition of done:** L0–L4 checked. Nothing else merges before the tag unless the user explicitly pulls backlog work forward and records that decision below.
 
 ### The frozen backlog (post-v1 — the loop-breaker)
 
-Any idea that arrives during L0–L4 is written here and **not started**:
+Any idea that arrives during L0–L4 is written here and **not started** unless the user explicitly pulls it forward:
 
-1. Design tab customisation: theme colours, theme fonts, gradient/picture
-   backgrounds, custom slide size, motif choice (section 4b rows 3, 4, 6, 7, 12)
+1. Design tab customisation after deck-wide theme color overrides: theme fonts,
+   gradient/picture backgrounds, custom slide size, motif choice (section 4b rows 3, 4, 6, 7, 12)
 2. `editor_screen.dart` decomposition (issue #5 staged approach)
 3. CJK metrics + PDF font embedding
 4. Media bytes embedded in PPTX/PDF
@@ -220,8 +220,14 @@ Any idea that arrives during L0–L4 is written here and **not started**:
 
 1. One increment in flight; PR-sized; CI-green before the next.
 2. Only P0 bugs (crash / data loss / export corruption) may interrupt the sequence.
-3. Every new idea → a frozen backlog entry. Launch code comes only from L0–L4.
+3. Every new idea → a frozen backlog entry. Launch code comes only from L0–L4 unless pulled forward below.
 4. This plan changes only on an explicit user decision, recorded in this file.
+
+### User decisions that pull work forward
+
+- **2026-12-04:** Advance deck-wide theme color customization from the post-v1 backlog,
+  starting with editable palette swatches. Backend/Worker work is user-owned and
+  excluded from this increment.
 
 ### Exit ramp (after the tag)
 

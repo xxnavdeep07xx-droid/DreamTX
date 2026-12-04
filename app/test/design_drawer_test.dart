@@ -6,6 +6,52 @@ import 'package:dreamtx/screens/design_drawer.dart';
 /// The Design drawer reports each choice to the editor: a family card, the
 /// shuffle chip, a variant chip and a background swatch.
 void main() {
+  testWidgets('theme color roles pick a swatch and reset to the DNA palette',
+      (tester) async {
+    final picks = <(String, String?)>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            height: 700,
+            child: DesignDrawer(
+              families: const [('swiss_editorial', 'Swiss editorial')],
+              currentFamily: 'swiss_editorial',
+              onFamily: (_) {},
+              onShuffle: () {},
+              variants: const [],
+              currentSeed: 1,
+              onVariant: (_) {},
+              hideGraphics: false,
+              onToggleGraphics: () {},
+              palette: const [Color(0xFFD03028), Color(0xFF1A4FBF)],
+              slideBackground: null,
+              onBackground: (_) {},
+              onApplyAll: (_) {},
+              themeColors: const {'bg': 'F7F6F3', 'accent': 'D03028'},
+              themeOverrides: const {'accent': 'E63946'},
+              onThemeColor: (key, hex) => picks.add((key, hex)),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.ensureVisible(find.byKey(const ValueKey('theme_color_role_bg')));
+    await tester.tap(find.byKey(const ValueKey('theme_color_role_bg')));
+    expect(find.text('Background  #F7F6F3'), findsOneWidget);
+
+    await tester.ensureVisible(find.bySemanticsLabel('#1A4FBF'));
+    await tester.tap(find.bySemanticsLabel('#1A4FBF'));
+    expect(picks.last, ('bg', '1A4FBF'));
+
+    await tester.ensureVisible(find.byKey(const ValueKey('theme_color_role_accent')));
+    await tester.tap(find.byKey(const ValueKey('theme_color_role_accent')));
+    await tester.ensureVisible(find.byKey(const ValueKey('theme_color_reset_accent')));
+    await tester.tap(find.byKey(const ValueKey('theme_color_reset_accent')));
+    expect(picks.last, ('accent', null));
+  });
+
   testWidgets('Design drawer reports family, variant, shuffle and background taps',
       (tester) async {
     String? family;

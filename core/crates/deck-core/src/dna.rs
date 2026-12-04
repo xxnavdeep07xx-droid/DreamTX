@@ -183,7 +183,60 @@ pub fn resolve(dna: &Dna) -> ResolvedDna {
     let motif = motifs[(r() % motifs.len() as u64) as usize];
     let scale = scale * (0.97 + (r() % 7) as f64 / 100.0); // ±3% type-scale drift
 
-    let palette = Palette { bg: bg.to_string(), surface: surface.to_string(), fg, muted, accent };
+    let mut palette = Palette { bg: bg.to_string(), surface: surface.to_string(), fg, muted, accent };
+    for (key, value) in &dna.palette_overrides {
+        let hex = value.trim().trim_start_matches('#').to_ascii_uppercase();
+        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
+            continue;
+        }
+        match key.as_str() {
+            "bg" => palette.bg = hex,
+            "surface" => palette.surface = hex,
+            "fg" => palette.fg = hex,
+            "muted" => palette.muted = hex,
+            "accent" => palette.accent = hex,
+            _ => {}
+        }
+    }
+    // A custom background becomes the surface too unless the user has
+    // explicitly chosen a separate surface. This keeps a single-color
+    // background edit coherent while still allowing a distinct card surface.
+    let custom_bg = dna.palette_overrides.contains_key("bg");
+    let custom_surface = dna.palette_overrides.contains_key("surface");
+    if custom_bg && !custom_surface {
+        palette.surface = palette.bg.clone();
+    }
+
+    // Keep generated text and accents legible as backgrounds are customized.
+    // Explicitly chosen role colors remain authoritative; the editor offers
+    // a reset control for returning any role to its family default.
+    if (custom_bg || custom_surface) && !dna.palette_overrides.contains_key("fg") {
+        let candidates = ["17181A", "F2F0EC"];
+        let score = |hex: &str| contrast(hex, &palette.bg).min(contrast(hex, &palette.surface));
+        palette.fg = candidates
+            .into_iter()
+            .max_by(|a, b| score(a).total_cmp(&score(b)))
+            .unwrap_or("17181A")
+            .to_string();
+    }
+    if (custom_bg || custom_surface) && !dna.palette_overrides.contains_key("muted") {
+        palette.muted = if luminance(&palette.bg) > 0.5 {
+            "6B6E76".to_string()
+        } else {
+            "9AA0A8".to_string()
+        };
+    }
+    if (custom_bg || custom_surface) && !dna.palette_overrides.contains_key("accent") {
+        let score = |hex: &str| contrast(hex, &palette.bg).min(contrast(hex, &palette.surface));
+        if score(&palette.accent) < 3.0 {
+            palette.accent = accent_pool
+                .iter()
+                .copied()
+                .max_by(|a, b| score(a).total_cmp(&score(b)))
+                .unwrap_or(palette.accent.as_str())
+                .to_string();
+        }
+    }
     let chart_palette = chart_palette_of(&palette);
     ResolvedDna {
         family: dna.family.label().to_string(),
@@ -203,7 +256,11 @@ pub fn next_variant(dna: &Dna) -> Dna {
     s ^= s << 13;
     s ^= s >> 7;
     s ^= s << 17;
-    Dna { family: dna.family, seed: s & SEED_SAFE_MASK }
+    Dna {
+        family: dna.family,
+        seed: s & SEED_SAFE_MASK,
+        palette_overrides: dna.palette_overrides.clone(),
+    }
 }
 
 /// Seeds stay within 53 bits: exact through the app's JSON (doubles).
@@ -218,7 +275,11 @@ pub fn cycle_family(dna: &Dna) -> Dna {
         DnaFamily::Bold => DnaFamily::Pastel,
         DnaFamily::Pastel => DnaFamily::SwissEditorial,
     };
-    Dna { family, seed: dna.seed }
+    Dna {
+        family,
+        seed: dna.seed,
+        palette_overrides: dna.palette_overrides.clone(),
+    }
 }
 
 #[cfg(test)]
@@ -227,13 +288,13 @@ mod tests {
 
     #[test]
     fn deterministic_resolution() {
-        let dna = Dna { family: DnaFamily::SwissEditorial, seed: 42 };
+        let dna = Dna { family: DnaFamily::SwissEditorial, seed: 42, palette_overrides: Default::default() };
         assert_eq!(resolve(&dna), resolve(&dna));
     }
 
     #[test]
     fn chart_palette_comes_from_the_dna() {
-        let r = resolve(&Dna { family: DnaFamily::SwissEditorial, seed: 7 });
+        let r = resolve(&Dna { family: DnaFamily::SwissEditorial, seed: 7, palette_overrides: Default::default() });
         assert_eq!(r.chart_palette.len(), 6);
         assert_eq!(r.chart_palette[0], r.palette.accent);
         assert_eq!(r.chart_palette[1], r.palette.fg);
@@ -246,7 +307,7 @@ mod tests {
     fn variation_actually_varies() {
         let mut seen = std::collections::HashSet::new();
         for seed in 0..50 {
-            let d = Dna { family: DnaFamily::SwissEditorial, seed };
+            let d = Dna { family: DnaFamily::SwissEditorial, seed, palette_overrides: Default::default() };
             seen.insert(resolve(&d).palette.accent);
         }
         // 50 seeds over 6 accents + bg drift should produce >1 identity.
@@ -263,8 +324,27 @@ mod tests {
     }
 
     #[test]
+    fn custom_palette_overrides_flow_through_resolution_and_variants() {
+        let mut overrides = std::collections::BTreeMap::new();
+        overrides.insert("bg".to_string(), "0D1117".to_string());
+        let dna = Dna {
+            family: DnaFamily::SwissEditorial,
+            seed: 7,
+            palette_overrides: overrides,
+        };
+        let resolved = resolve(&dna);
+        assert_eq!(resolved.palette.bg, "0D1117");
+        assert_eq!(resolved.palette.surface, "0D1117");
+        assert!(contrast(&resolved.palette.fg, &resolved.palette.bg) >= 4.5);
+        assert!(contrast(&resolved.palette.accent, &resolved.palette.bg) >= 3.0);
+        assert_eq!(resolved.chart_palette[0], resolved.palette.accent);
+        assert_eq!(next_variant(&dna).palette_overrides, dna.palette_overrides);
+        assert_eq!(cycle_family(&dna).palette_overrides, dna.palette_overrides);
+    }
+
+    #[test]
     fn variants_stay_within_53_bits() {
-        let mut d = Dna { family: DnaFamily::Bold, seed: u64::MAX };
+        let mut d = Dna { family: DnaFamily::Bold, seed: u64::MAX, palette_overrides: Default::default() };
         for _ in 0..200 {
             d = next_variant(&d);
             assert!(d.seed <= SEED_SAFE_MASK);
@@ -281,7 +361,7 @@ mod tests {
             DnaFamily::Pastel,
         ] {
             for seed in 0..30 {
-                let d = Dna { family, seed };
+                let d = Dna { family, seed, palette_overrides: Default::default() };
                 let r = resolve(&d);
                 assert!(contrast(&r.palette.fg, &r.palette.bg) >= 7.0, "fg contrast");
                 assert!(contrast(&r.palette.accent, &r.palette.bg) >= 3.0, "accent contrast");

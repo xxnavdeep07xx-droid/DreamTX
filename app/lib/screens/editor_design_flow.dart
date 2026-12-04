@@ -49,6 +49,31 @@ extension _EditorDesignFlow on _EditorScreenState {
     }
   }
 
+  Map<String, String> get _themeColorOverrides {
+    final dna = _deck['dna'];
+    final overrides = dna is Map ? dna['palette_overrides'] : null;
+    if (overrides is! Map) return const {};
+    return {
+      for (final entry in overrides.entries)
+        if (entry.key is String && entry.value is String)
+          entry.key as String: (entry.value as String).toUpperCase(),
+    };
+  }
+
+  void _setThemeColor(String key, String? hex) {
+    final r = Bridge.command({
+      'op': 'set_dna_palette_color',
+      'deck': _deck,
+      'key': key,
+      'color': hex,
+    });
+    if (r['ok'] == true && r['deck'] is Map) {
+      _mutate(r['deck'] as Map);
+    } else {
+      _toast('Could not update the $key theme color: ${r['error']}');
+    }
+  }
+
   /// Design tab: the current slide's own background (6 hex digits), or null
   /// when it uses the DNA background.
   String? get _slideBackground {

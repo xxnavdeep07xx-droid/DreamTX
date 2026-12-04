@@ -6,6 +6,7 @@
 //! layout solver's job (see layout.rs).
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const SLIDE_W: f64 = 1280.0;
 pub const SLIDE_H: f64 = 720.0;
@@ -695,6 +696,10 @@ pub struct Dna {
     /// above 2^53 into doubles, which used to fail the whole command.
     #[serde(deserialize_with = "de_seed")]
     pub seed: u64,
+    /// User-selected theme colors override the family/variant palette. Old
+    /// decks omit this field and keep their existing generated appearance.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub palette_overrides: BTreeMap<String, String>,
 }
 
 /// Reads a seed from an integer or from a float (rounded, clamped to u64).

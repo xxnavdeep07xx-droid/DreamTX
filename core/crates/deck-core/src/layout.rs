@@ -467,7 +467,7 @@ mod tests {
             id: "d".into(),
             title: "T".into(),
             version: 1,
-            dna: Dna { family: DnaFamily::SwissEditorial, seed: 7 },
+            dna: Dna { family: DnaFamily::SwissEditorial, seed: 7, palette_overrides: Default::default() },
             aspect: aspect.into(),
             slides: vec![slide],
             components: Vec::new(),
