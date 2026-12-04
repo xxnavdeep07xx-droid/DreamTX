@@ -46,9 +46,9 @@ void main() {
       reason: 'choosing a role switches the swatch row to that palette color',
     );
 
-    await tester.ensureVisible(find.bySemanticsLabel('#1A4FBF'));
-    await tester.tap(find.bySemanticsLabel('#1A4FBF'));
-    expect(picks.last, ('bg', '1A4FBF'));
+    await tester.ensureVisible(find.bySemanticsLabel('#D03028'));
+    await tester.tap(find.bySemanticsLabel('#D03028'));
+    expect(picks.last, ('bg', 'D03028'));
 
     await tester.ensureVisible(find.byKey(const ValueKey('theme_color_role_accent')));
     await tester.tap(find.byKey(const ValueKey('theme_color_role_accent')));
