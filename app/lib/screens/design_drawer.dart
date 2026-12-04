@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/color_utils.dart';
 import '../theme.dart';
-import '../widgets/controls.dart';
 import '../widgets/dream_drawer.dart';
 
 /// The Design drawer: the docked sheet the Design tab opens, built on the
@@ -387,16 +386,20 @@ class _ThemeColorEditorState extends State<_ThemeColorEditor> {
               ),
           ],
         ),
-        DreamColorChips(
+        Wrap(
           key: ValueKey('theme_color_palette_$_selected'),
-          palette: colors,
-          selected: value,
-          onPick: (hex) {
-            if (hex != null) widget.onPick(_selected, hex);
-          },
-          horizontal: true,
-          chipSize: 22,
-          hideNone: true,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final color in colors)
+              DesignSwatch(
+                key: ValueKey('theme_color_swatch_${colorToHex(color)}'),
+                bg: color,
+                label: '#${colorToHex(color)}',
+                selected: value == colorToHex(color),
+                onTap: () => widget.onPick(_selected, colorToHex(color)),
+              ),
+          ],
         ),
       ],
     );

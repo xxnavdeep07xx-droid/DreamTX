@@ -46,8 +46,10 @@ void main() {
       reason: 'choosing a role switches the swatch row to that palette color',
     );
 
-    await tester.ensureVisible(find.byTooltip('#D03028'));
-    await tester.tap(find.byTooltip('#D03028'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('theme_color_swatch_D03028')),
+    );
+    await tester.tap(find.byKey(const ValueKey('theme_color_swatch_D03028')));
     expect(picks.last, ('bg', 'D03028'));
 
     await tester.ensureVisible(find.byKey(const ValueKey('theme_color_role_accent')));
