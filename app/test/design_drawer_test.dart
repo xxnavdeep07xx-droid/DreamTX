@@ -39,6 +39,7 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey('theme_color_role_bg')));
     await tester.tap(find.byKey(const ValueKey('theme_color_role_bg')));
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('theme_color_palette_bg')),
       findsOneWidget,
@@ -51,6 +52,7 @@ void main() {
 
     await tester.ensureVisible(find.byKey(const ValueKey('theme_color_role_accent')));
     await tester.tap(find.byKey(const ValueKey('theme_color_role_accent')));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.byKey(const ValueKey('theme_color_reset_accent')));
     await tester.tap(find.byKey(const ValueKey('theme_color_reset_accent')));
     expect(picks.last, ('accent', null));
