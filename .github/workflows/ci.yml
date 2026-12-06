@@ -99,7 +99,7 @@ jobs:
           set +e
           npm run test:e2e:hardening > hardening.txt 2>&1
           code=$?
-          tail -n 100 hardening.txt
+          cat hardening.txt
           if [ "$code" -ne 0 ]; then
             {
               echo "### hardening e2e"
@@ -107,9 +107,10 @@ jobs:
               tail -c 40000 hardening.txt
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            # Annotations truncate; the summary renders in full.
-            grep -E '^(not ok|# (pass|fail))' hardening.txt | head -20 | sed 's/^/::error::/'
-            grep -A 3 'error: |-' hardening.txt | head -80 | sed 's/^/::error::/' 
+            # Annotate the raw tail: whatever the reporter printed becomes a
+            # one-line check annotation, so the failure is legible from the
+            # PR page alone (workflow logs need a signed-in session).
+            tr -d '\r' < hardening.txt | grep -v '^$' | tail -n 60 | cut -c1-900 | sed 's/^/::error::/'
           fi
           exit $code
 
