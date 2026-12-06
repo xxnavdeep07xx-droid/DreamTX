@@ -41,8 +41,10 @@ class PairSheet extends StatefulWidget {
 class _PairSheetState extends State<PairSheet> {
   static const _httpTimeout = Duration(seconds: 10);
 
-  /// The project's own deployment, shown as the field hint. Overridable.
-  static const _kDefaultServerUrl = 'https://dreamtx-worker.xx-navdeep07-xx.workers.dev';
+  /// The project's live deployment. Pre-filled in the editable field; users
+  /// can replace it with their own Worker URL.
+  static const _kDefaultServerUrl =
+      'https://dreamtx-worker.xx-navdeep07-xx.workers.dev';
   static const _wsTimeout = Duration(seconds: 15);
 
   String? _serverUrl;
@@ -62,7 +64,11 @@ class _PairSheetState extends State<PairSheet> {
   @override
   void initState() {
     super.initState();
-    _urlField = TextEditingController();
+    // A hint is only a placeholder — it does not populate TextField's value
+    // or the state consumed by _pair(). Start with the live project backend;
+    // _loadServerUrl() replaces it when the user has saved a custom URL.
+    _serverUrl = _kDefaultServerUrl;
+    _urlField = TextEditingController(text: _kDefaultServerUrl);
     _loadServerUrl();
   }
 
@@ -118,12 +124,15 @@ class _PairSheetState extends State<PairSheet> {
   }
 
   Future<void> _pair() async {
-    final url = _serverUrl;
-    if (url == null || url.trim().isEmpty) {
-      _update(() => _error =
-          'Set your DreamTX server URL first (deployed in M2).');
+    final url = _serverUrl?.trim();
+    if (url == null || url.isEmpty) {
+      _update(() => _error = 'Enter a DreamTX server URL to continue.');
       return;
     }
+    // Keep the editable field and network state in sync if the user pasted
+    // leading/trailing whitespace around the origin.
+    _urlField.text = url;
+    unawaited(_saveServerUrl(url));
     _update(() {
       _error = null;
       _status = 'pairing…';
