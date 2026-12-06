@@ -87,19 +87,64 @@ jobs:
           fi
           exit $code
 
-      # The token must exist before we spend time on the e2e suites; fail
-      # early with an actionable message rather than mid-deploy.
-      - name: Check Cloudflare credentials
+      # ---- everything that needs no Cloudflare account --------------------
+      # These run first so that, once the credentials exist, the only thing
+      # that can fail is the deploy itself.
+      - name: mcp flow e2e
         run: |
-          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
-            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must be set as repository secrets (Settings → Secrets and variables → Actions)."
+          set +e
+          npm run test:e2e > e2e.txt 2>&1
+          code=$?
+          tail -n 60 e2e.txt
+          if [ "$code" -ne 0 ]; then
+            { echo "### mcp flow e2e"; echo '```'; tail -c 30000 e2e.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(✖|not ok)' e2e.txt | head -20 | sed 's/^/::error::/'
+          fi
+          exit $code
+
+      - name: hardening e2e
+        run: |
+          set +e
+          npm run test:e2e:hardening > hardening.txt 2>&1
+          code=$?
+          tail -n 60 hardening.txt
+          if [ "$code" -ne 0 ]; then
+            { echo "### hardening e2e"; echo '```'; tail -c 30000 hardening.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(✖|not ok)' hardening.txt | head -20 | sed 's/^/::error::/'
+          fi
+          exit $code
+
+      # Does the bundle that WILL be uploaded build? Catches binding /
+      # migration / import errors with no credentials and no side effects.
+      - name: Validate the deploy bundle (offline)
+        run: npx wrangler deploy --dry-run --outdir dist
+
+      # ---- the credential gate -------------------------------------------
+      # Three very different causes, three different messages. Values are
+      # never printed — only whether each name is present.
+      - name: Check Cloudflare credentials
+        env:
+          VAR_TOKEN: ${{ vars.CLOUDFLARE_API_TOKEN }}
+          VAR_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          missing=""
+          [ -n "${CLOUDFLARE_API_TOKEN:-}" ] || missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -n "${CLOUDFLARE_ACCOUNT_ID:-}" ] || missing="$missing CLOUDFLARE_ACCOUNT_ID"
+
+          if [ -n "$missing" ] && { [ -n "${VAR_TOKEN:-}" ] || [ -n "${VAR_ACCOUNT_ID:-}" ]; }; then
+            echo "::error::Found Cloudflare values under Variables, not Secrets. A token in Variables is readable by anyone who can read this repo — delete it there and re-add CLOUDFLARE_API_TOKEN + CLOUDFLARE_ACCOUNT_ID under Settings -> Secrets and variables -> Actions -> Secrets."
             exit 1
           fi
-          npx wrangler whoami
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository secret(s):$missing. Add them under Settings -> Secrets and variables -> Actions -> New repository secret (not Variables). Names must match exactly. Setup: worker/DEPLOY.md section 1."
+            exit 1
+          fi
 
-      # End-to-end MCP flow against a local workerd with the real wasm engine.
-      - run: npm run test:e2e
-      - run: npm run test:e2e:hardening
+          echo "Both credentials are present (values never printed)."
+          if ! npx wrangler whoami; then
+            echo "::error::Cloudflare rejected the token. Check: (1) the token is not expired/revoked, (2) it has the 'Workers Scripts: Edit' permission for this account, (3) CLOUDFLARE_ACCOUNT_ID is the account that owns the token (dash.cloudflare.com -> Workers, right-hand Account ID)."
+            exit 1
+          fi
 
       - name: Deploy
         if: ${{ !inputs.dry_run }}
