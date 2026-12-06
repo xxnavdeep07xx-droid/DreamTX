@@ -154,6 +154,7 @@ Last reviewed: 2026-12-03 (latest app release v0.2.41).
 - [x] Wave 3 item 2 (chart, native PPTX)
 - [x] Design tab feature map (section 4b)
 - [x] Design drawer: Design tab opens a docked drawer like Insert and Files (families, shuffle, variants, slide graphics and background)
+- [x] MCP design surface complete (2026-12-06): live reads fixed + design ops exposed as MCP tools (worker-only)
 - [x] Release v0.2.41 — 3 per-ABI release-signed APKs on GitHub Release (tag v0.2.41, CI green)
 - [~] Wave 4 (ink→text/math dropped per user decision; LIVE present on hold — needs Cloudflare token)
 - [ ] **v1.0.0 launch — section 7 (L0–L4)**
@@ -227,6 +228,15 @@ Any idea that arrives during L0–L4 is written here and **not started** unless 
 - **2026-12-04:** Advance deck-wide theme color customization from the post-v1 backlog,
   starting with editable palette swatches. Backend/Worker work is user-owned and
   excluded from this increment.
+- **2026-12-06:** Backend pulled forward ("make it launch ready"): the worker's MCP
+  surface completed. get_deck and deck_status now answer from the Deck DO's live
+  state (both previously errored — get_deck was mapped onto the pacing op, which
+  returns no deck; deck_status had no command mapping), and the engine's design ops
+  are exposed as MCP tools: deck_theme, deck_variants, set_variant,
+  set_theme_color, set_theme_family, set_slide_background,
+  set_slide_hide_graphics. Worker-only (no core or app changes); retires the
+  hide_graphics half of frozen-backlog item 11. L2's remaining exit (user-owned
+  deploy + live AI-client smoke) is unchanged.
 
 ### Exit ramp (after the tag)
 

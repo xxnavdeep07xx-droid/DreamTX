@@ -7,11 +7,11 @@
  * compiles deck-core into worker/wasm/, the generated JS glue is imported
  * below, and [ensureEngine] wires it up exactly once per isolate. Until the
  * glue is present the structural commands fall back to a tiny pure-TS
- * mirror so the MCP surface is fully exercisable end-to-end even in a
+ * mirror so the core deck flow stays exercisable end-to-end even in a
  * checkout without a Rust toolchain — but that fallback is observable
  * ([engineModeNow], /health, a console.warn on init failure), never silent.
- * Layout/export/pacing require the Rust engine — they report a clean error
- * until then.
+ * Layout/export/pacing and the design/DNA ops require the real resolver, so
+ * they report a clean error until the wasm engine is built.
  */
 import init, { command as wasmCommand } from "../wasm/dreamtx.js";
 import wasmModule from "../wasm/dreamtx_bg.wasm";
@@ -101,7 +101,7 @@ export async function runCommand(cmd: Record<string, Json>): Promise<EngineResul
 
 const ARCHETYPES = new Set([
   "cover", "agenda", "section", "statement", "stat_wall",
-  "split", "comparison", "chart_hero", "closing",
+  "split", "comparison", "chart_hero", "closing", "blank",
 ]);
 
 interface SlideLike {
@@ -199,13 +199,22 @@ function tsFallback(cmd: Record<string, Json>): EngineResult {
       deck.version += 1;
       return { ok: true, data: { deck } };
     }
+    // Design/DNA ops need the real resolver (palettes, families, variants):
+    // the fallback is structural only and says so instead of faking values.
     case "get_layout":
     case "pacing":
     case "export_pptx":
     case "export_pdf":
+    case "resolve_dna":
+    case "set_dna_palette_color":
+    case "apply_dna":
+    case "dna_variants":
+    case "set_dna_variant":
+    case "set_slide_background":
+    case "set_slide_hide_graphics":
       return {
         ok: false,
-        error: "This operation needs the Rust wasm engine, which is not bundled in M0. It lands in M1.",
+        error: "This operation needs the Rust wasm engine, which is not bundled in this checkout — run npm run build:wasm first.",
       };
     default:
       return { ok: false, error: `unknown op '${op}'` };

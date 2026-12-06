@@ -54,7 +54,7 @@ npx wrangler deploy
 1. Confirm `GET https://<worker-origin>/health` returns HTTP 200 with `ok: true`, `engineReady: true`, and `engine: "wasm"`.
 2. In DreamTX, open the AI pairing sheet for a deck and create a pairing.
 3. Configure an MCP client with the pairing URL shown by the app; treat that URL as a credential and do not paste it into logs or public issues.
-4. Ask the client to list DreamTX tools, create a small deck, and add a slide. Confirm the changed deck appears in the app.
+4. Ask the client to list DreamTX tools, create a small deck, add a slide, and set a theme colour (set_theme_color); confirm the changed deck appears in the app.
 5. Revoke the pairing from the app and verify that the old pairing URL no longer authorizes MCP calls.
 
 ## Rollback and Durable Object changes
