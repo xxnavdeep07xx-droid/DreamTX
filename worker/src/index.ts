@@ -11,7 +11,7 @@
 
 import { PairingRegistry } from "./registry-do";
 import { DeckDO } from "./deck-do";
-import { TOOLS, toolToCommand } from "./tools";
+import { TOOLS, STATE_TOOLS, toolToCommand } from "./tools";
 import { ensureEngine, engineModeNow, runCommand } from "./engine";
 import type { Env, Json, RpcRequest, RpcResponse } from "./env";
 
@@ -78,7 +78,7 @@ export default {
     }
 
     // ---- app sync surface (deck DO: state + websocket) ---------------------
-    const deckMatch = url.pathname.match(/^\/decks\/([^/]+)(\/.*)?$/);
+    const deckMatch = url.pathname.match(/^\/decks\/([^\/]+)(\/.*)?$/);
     if (deckMatch) {
       const deckId = deckMatch[1];
       const sub = deckMatch[2] ?? "/state";
@@ -137,6 +137,21 @@ async function mcpPost(request: Request, env: Env, deckId: string): Promise<Resp
       }
       const args = params.arguments ?? {};
       const actor = "ai";
+
+      // Live reads answer from the deck DO's authoritative state — the AI
+      // never works off a stale copy, and these two stopped erroring.
+      if (STATE_TOOLS.has(name)) {
+        const stub = env.DECKS.get(env.DECKS.idFromName(deckId));
+        const resp = await stub.fetch("https://deck/state");
+        const state = (await resp.json<Record<string, Json>>()) ?? {};
+        const payload = name === "deck_status"
+          ? { ok: true, version: state.version, slides: state.slides, sessions: state.sessions, log: state.log }
+          : { ok: true, version: state.version, deck: state.deck };
+        return rpcResult(rpc.id, {
+          content: [{ type: "text", text: JSON.stringify(payload) }],
+          engine: engineModeNow(),
+        } as unknown as Json);
+      }
 
       // Deck-carrying tools run against the deck DO (state + broadcast);
       // stateless tools run the engine directly.
