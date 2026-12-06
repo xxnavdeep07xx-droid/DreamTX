@@ -41,6 +41,11 @@ npm run build:wasm
 npm run typecheck
 npm test
 
+# Does the exact bundle that will be uploaded build? This catches binding,
+# migration and import errors with no credentials and no side effects —
+# before CI spends two minutes discovering the same thing.
+npm run deploy:check
+
 # Capture the deploy output so the URL can be smoke-tested. Preserve the
 # original diagnostics on failure; Wrangler does not print the API token.
 if ! DEPLOY_OUTPUT="$(npx wrangler deploy 2>&1)"; then

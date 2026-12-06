@@ -33,6 +33,10 @@ new_sqlite_classes = ["PairingRegistry", "DeckDO"]
 [[rules]]
 type = "CompiledWasm"
 globs = ["**/*.wasm"]
+# The worker imports .wasm only as compiled modules (engine.ts). Declaring
+# that explicitly silences wrangler's "rule has no fallback" warning without
+# changing behavior: no default import path is needed.
+fallthrough = false
 
 [observability]
 enabled = true
