@@ -108,6 +108,15 @@ async function describe(deckId = DECK_ID) {
   return `state(${deckId})=${raw.slice(0, 600)}`;
 }
 
+/**
+ * Print a diagnostic as its own console group. The workflow scans stdout for
+ * "DREAMTX-DIAG" and turns each following line into an annotation, so a CI
+ * failure explains itself even when the reporter's own framing is opaque.
+ */
+function diag(...lines) {
+  console.log("DREAMTX-DIAG " + lines.join(" | ").replace(/\s+/g, " ").slice(0, 800));
+}
+
 /** Open the deck socket with ?key= (browsers cannot set WS headers). */
 function socket(key) {
   return new Promise((resolve) => {
@@ -186,6 +195,7 @@ test("large decks persist in chunks, shrink cleanly, and refuse an over-cap push
 
 test("the app sync surface is gated by the deck key", async () => {
   const key = pairing.pairingKey;
+  diag("t3 start", `key=${key.slice(0, 4)}…`, await describe());
   const noKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } });
   assert.equal(noKey.status, 401, `keyless write: ${JSON.stringify(noKey.body)} | ${await describe()}`);
   const wrongKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } }, "A".repeat(32));
@@ -193,6 +203,7 @@ test("the app sync surface is gated by the deck key", async () => {
   const badShape = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide" } }, "short");
   assert.equal(badShape.status, 401, "a malformed key is refused");
   const ok = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } }, key);
+  diag("t3 keyed op", `status=${ok.status}`, JSON.stringify(ok.body), await describe());
   assert.equal(ok.status, 200, `keyed write: ${JSON.stringify(ok.body)} | ${await describe()}`);
   assert.equal(ok.body.keyed, true, `keyed flag: ${JSON.stringify(ok.body)}`);
 
@@ -215,6 +226,7 @@ test("re-pairing rotates the deck key", async () => {
 
   await settle();
   const reinit = await post(`/decks/${DECK_ID}/init`, { deck: { id: DECK_ID, slides: [{ id: "s1" }] } }, fresh.body.pairingKey);
+  diag("t4 reinit", `status=${reinit.status}`, JSON.stringify(reinit.body), await describe());
   assert.equal(reinit.status, 200, `re-init after rotation: ${JSON.stringify(reinit.body)}`);
 
   const withNew = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, fresh.body.pairingKey);

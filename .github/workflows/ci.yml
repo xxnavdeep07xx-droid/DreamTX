@@ -110,7 +110,7 @@ jobs:
             # Annotate the raw tail: whatever the reporter printed becomes a
             # one-line check annotation, so the failure is legible from the
             # PR page alone (workflow logs need a signed-in session).
-            tr -d '\r' < hardening.txt | grep -v '^$' | grep -A 6 -E 're-pairing rotates|gated by the deck key|live socket' | cut -c1-900 | sed 's/^/::error::/'
+            tr -d '\r' < hardening.txt | grep 'DREAMTX-DIAG' | cut -c1-900 | sed 's/^/::error::/'
           fi
           exit $code
 
