@@ -652,6 +652,12 @@ void main() {
 
     expect(find.text('Pair with your AI'), findsOneWidget);
     expect(find.text('Generate pairing code'), findsOneWidget);
+    // The project's endpoint is selected by default but not shown as a raw
+    // URL. Custom server configuration remains available on demand.
+    expect(find.text('Server: DreamTX Cloud'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Change'));
+    await tester.pumpAndSettle();
     final urlField = tester.widget<TextField>(find.byType(TextField));
     expect(urlField.controller!.text,
         'https://dreamtx-worker.xx-navdeep07-xx.workers.dev');
