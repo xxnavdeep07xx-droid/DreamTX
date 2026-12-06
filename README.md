@@ -120,7 +120,12 @@ isolate (the UI never freezes): real object content in both — styled text
 runs, tables, icon cards, images embedded as real assets (PPTX media parts /
 PDF XObjects), media as its card — with per-slide Z-order honored.
 
-**AI via MCP** — pairing sheet ready; goes live when the Worker deploys (M2).
+**AI via MCP** — live. Deployed backend:
+`https://dreamtx-worker.xx-navdeep07-xx.workers.dev` (editable in the
+pairing sheet). Open a deck's pairing sheet, enter that URL, tap
+*Generate pairing code*, and paste the MCP URL it shows into ChatGPT /
+Claude / any MCP client — the AI then builds the deck through MCP and
+the canvas updates live over the deck socket. *Revoke* kills the URL.
 
 Release APKs are release-signed (keystore stored as GitHub Actions secrets)
 and split per ABI (arm64-v8a / armeabi-v7a / x86_64 — each device downloads
