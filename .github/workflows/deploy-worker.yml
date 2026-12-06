@@ -64,15 +64,28 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Install wasm-pack
         run: cargo install wasm-pack --locked
+      # Node 22: the unit suite imports the worker's TypeScript sources via
+      # node --experimental-strip-types (Node 20 rejects the flag). The worker
+      # itself runs on workerd; Node only affects the toolchain here.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - run: npm ci --no-audit --no-fund
       - name: Build the Rust wasm engine
         run: npm run build:wasm
       - run: npm run typecheck
-      - run: npm run test:unit
+      - name: unit tests
+        run: |
+          set +e
+          npm run test:unit > unit.txt 2>&1
+          code=$?
+          cat unit.txt
+          if [ "$code" -ne 0 ]; then
+            { echo "### unit tests"; echo '```'; tail -c 30000 unit.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(✖|not ok)' unit.txt | head -20 | sed 's/^/::error::/'
+          fi
+          exit $code
 
       # The token must exist before we spend time on the e2e suites; fail
       # early with an actionable message rather than mid-deploy.
