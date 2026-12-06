@@ -41,6 +41,25 @@ const RUN = `h${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toStri
 const DECK_ID = `${RUN}_deck`;
 const AI_DECK_ID = `${RUN}_ai`;
 
+/**
+ * A deck that satisfies deck-core's model exactly (content is tagged by
+ * `kind` with every non-Option field present; objects are Shapes). Every
+ * /op round-trips the whole deck through the engine, so an invalid fixture
+ * fails on an unrelated assertion — which is precisely what happened when
+ * these fixtures invented fields. Keep this as the single source of truth.
+ */
+const validDeck = (id, { slides = 2 } = {}) => ({
+  id,
+  title: "Valid",
+  version: 1,
+  dna: { family: "swiss_editorial", seed: 42 },
+  slides: Array.from({ length: slides }, (_, i) => ({
+    id: `s${i}`,
+    archetype: "statement",
+    content: { kind: "statement", text: `Statement ${i}` },
+  })),
+});
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const logs = [];
 let child = null;
@@ -238,7 +257,15 @@ test("re-pairing rotates the deck key", async () => {
   assert.notEqual(fresh.body.pairingKey, before, "each pairing mints a new key");
 
   await settle();
-  const reinit = await post(`/decks/${DECK_ID}/init`, { deck: { id: DECK_ID, slides: [{ id: "s1" }] } }, fresh.body.pairingKey);
+  // A valid deck (deck-core rejects a slide with no `content` on the next op).
+  const baseline = {
+    id: DECK_ID,
+    title: "Rotated",
+    version: 1,
+    dna: { family: "swiss_editorial", seed: 42 },
+    slides: [{ id: "s1", archetype: "statement", content: { kind: "statement", text: "Rebound." } }],
+  };
+  const reinit = await post(`/decks/${DECK_ID}/init`, { deck: baseline }, fresh.body.pairingKey);
   diag("t4 reinit", `status=${reinit.status}`, JSON.stringify(reinit.body), await describe());
   assert.equal(reinit.status, 200, `re-init after rotation: ${JSON.stringify(reinit.body)}`);
 
