@@ -88,6 +88,15 @@ async function post(pathname, body, key) {
   return { status: r.status, body: await r.json().catch(() => null) };
 }
 
+/**
+ * Durable Object storage is SQLite-backed; back-to-back tests that recreate
+ * the same DO can race the previous instance's flush. A short settle avoids
+ * that without hiding real failures (a persistent 500 still fails here).
+ */
+async function settle(ms = 400) {
+  await sleep(ms);
+}
+
 async function state() {
   const r = await fetch(`${BASE}/decks/${DECK_ID}/state`);
   return (await r.json()) ?? {};
@@ -147,8 +156,9 @@ test("large decks persist in chunks, shrink cleanly, and refuse an over-cap push
   const deck = { id: DECK_ID, title: "Big", version: 1, dna: { family: "swiss_editorial", seed: 42 }, slides };
   assert.ok(JSON.stringify(deck).length > 128 * 1024, "fixture must exceed the single-value ceiling");
 
+  await settle();
   const init = await post(`/decks/${DECK_ID}/init`, { deck }, key);
-  assert.equal(init.status, 200, JSON.stringify(init.body));
+  assert.equal(init.status, 200, `init must accept a ${(JSON.stringify(deck).length / 1024) | 0} KiB deck: ${JSON.stringify(init.body)}`);
 
   const s1 = await state();
   assert.equal(s1.slides, 350, "all 350 slides stored");
@@ -197,8 +207,9 @@ test("re-pairing rotates the deck key", async () => {
   assert.match(fresh.body.pairingKey, /^[A-Za-z0-9_-]{32}$/);
   assert.notEqual(fresh.body.pairingKey, before, "each pairing mints a new key");
 
+  await settle();
   const reinit = await post(`/decks/${DECK_ID}/init`, { deck: { id: DECK_ID, slides: [{ id: "s1" }] } }, fresh.body.pairingKey);
-  assert.equal(reinit.status, 200, JSON.stringify(reinit.body));
+  assert.equal(reinit.status, 200, `re-init after rotation: ${JSON.stringify(reinit.body)}`);
 
   const withNew = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, fresh.body.pairingKey);
   assert.equal(withNew.status, 200, "the new key works");
@@ -270,8 +281,9 @@ test("the paired AI keeps working after the app binds its deck key", async () =>
   assert.equal(created.body.result?.isError, undefined, JSON.stringify(created.body).slice(0, 300));
   const deck = JSON.parse(created.body.result.content[0].text).deck;
 
+  await settle();
   const init = await post(`/decks/${AI_DECK_ID}/init`, { deck }, key);
-  assert.equal(init.status, 200, JSON.stringify(init.body));
+  assert.equal(init.status, 200, `app baseline push: ${JSON.stringify(init.body)}`);
 
   // Now the app has bound its key. The AI cannot present it — but the
   // pairing token is still valid, so its write must land.
