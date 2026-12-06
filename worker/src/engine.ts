@@ -33,39 +33,108 @@ export function wasmAvailable(): boolean {
   return wasmCommand_ !== null;
 }
 
-export type EngineMode = "wasm" | "ts-fallback";
+export type EngineMode = "wasm" | "wasm-stub" | "ts-fallback";
+
+/** How many times a failed init is retried per isolate before backing off. */
+const INIT_ATTEMPTS_PER_REQUEST = 3;
+/** Don't retry a hard failure more often than this (ms of isolate time). */
+const RETRY_COOLDOWN_MS = 30_000;
 
 let engineInit: Promise<EngineMode> | null = null;
+let lastFailureAt = 0;
 
 /**
- * Initialize the Rust wasm engine exactly once per isolate. Safe to await
- * from every request (including concurrent ones — they share the single
+ * Initialize the Rust wasm engine, at most once successfully per isolate.
+ *
+ * Safe to await from every request (concurrent callers share the single
  * init) and from the Deck Durable Object. A failed init logs a warning and
  * leaves the TS fallback active — visibly, via [engineModeNow] and /health.
+ *
+ * A failure is NOT permanent: the next request after a 30 s cooldown retries
+ * up to [INIT_ATTEMPTS_PER_REQUEST] times. Before this, one transient
+ * instantiation error (memory pressure on a cold start) pinned the isolate
+ * to the fallback for its whole lifetime, and every design/export op errored
+ * until a redeploy.
  */
 export function ensureEngine(): Promise<EngineMode> {
-  if (!engineInit) {
-    engineInit = (async () => {
+  if (engineInit) return engineInit;
+  if (lastFailureAt && Date.now() - lastFailureAt < RETRY_COOLDOWN_MS) {
+    return Promise.resolve(engineModeNow());
+  }
+  engineInit = (async () => {
+    for (let attempt = 1; attempt <= INIT_ATTEMPTS_PER_REQUEST; attempt++) {
       try {
         await init(wasmModule);
         setWasm((req: string) => wasmCommand(req));
-        console.log("[dreamtx-engine] wasm engine ready (deck-core)");
-        return "wasm" as const;
+        // A wasm-pack web build exports `command`; the checked-in dev stub
+        // does too, but a real deck-core answers `meta` with the engine's
+        // own archetype list. Probe it so /health never claims "Rust" when
+        // the stub is bundled (local dev only — CI/deploy always build wasm).
+        const real = probeRealEngine(wasmCommand);
+        if (real) {
+          console.log(`[dreamtx-engine] Rust wasm engine ready (deck-core, attempt ${attempt})`);
+          return "wasm" as const;
+        }
+        console.warn(
+          "[dreamtx-engine] wasm module is the LOCAL DEV STUB (no Rust engine). " +
+            "Structural ops work; design/export ops are refused. Run `npm run build:wasm`.",
+        );
+        return "wasm-stub" as const;
       } catch (e) {
         console.warn(
-          "[dreamtx-engine] wasm init failed — TS fallback active:",
+          `[dreamtx-engine] wasm init attempt ${attempt}/${INIT_ATTEMPTS_PER_REQUEST} failed:`,
           String(e),
         );
-        return "ts-fallback" as const;
+        if (attempt < INIT_ATTEMPTS_PER_REQUEST) {
+          await new Promise((r) => setTimeout(r, 50 * attempt));
+        }
       }
-    })();
-  }
+    }
+    lastFailureAt = Date.now();
+    console.warn("[dreamtx-engine] wasm init failed — TS fallback active (will retry)");
+    return "ts-fallback" as const;
+  })().finally(() => {
+    // Only clear the memo after a failure so success stays memoized; a
+    // successful init is never re-run (wasm-compiled modules are ignored
+    // after the first instantiation).
+    if (!wasmAvailable()) engineInit = null;
+  });
   return engineInit;
+}
+
+let realEngine = false;
+
+/** True when the bundled wasm is a real deck-core (not the dev stub). */
+export function engineIsReal(): boolean {
+  return realEngine;
+}
+
+/**
+ * The stub answers `meta` structurally but has no `dna_variants` op, which
+ * only the real core implements. A one-command probe is the cheapest honest
+ * distinction available without building a version handshake into the core.
+ */
+function probeRealEngine(command: (req: string) => string): boolean {
+  try {
+    const probe = JSON.parse(command(JSON.stringify({ op: "meta" }))) as Record<string, unknown>;
+    if (probe.ok !== true) return false;
+    const families = probe.families;
+    if (!Array.isArray(families) || families.length < 5) return false;
+    // The real core's meta payload is richer than the stub's; the stub also
+    // returns ok, so require the real shapes the MCP design surface relies on.
+    const variants = JSON.parse(
+      command(JSON.stringify({ op: "dna_variants", deck: { id: "probe", title: "p", version: 1, dna: { family: "swiss_editorial", seed: 1 }, slides: [] }, count: 1 })),
+    ) as Record<string, unknown>;
+    realEngine = variants.ok === true;
+    return realEngine;
+  } catch {
+    return false;
+  }
 }
 
 /** Which engine is answering commands in this isolate right now. */
 export function engineModeNow(): EngineMode {
-  return wasmAvailable() ? "wasm" : "ts-fallback";
+  return !wasmAvailable() ? "ts-fallback" : realEngine ? "wasm" : "wasm-stub";
 }
 
 export async function runCommand(cmd: Record<string, Json>): Promise<EngineResult> {

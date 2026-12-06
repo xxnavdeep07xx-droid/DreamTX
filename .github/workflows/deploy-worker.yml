@@ -1,0 +1,144 @@
+name: deploy-worker
+
+# Deploys the DreamTX backend (Cloudflare Worker + Durable Objects) to the
+# account owned by the repository.
+#
+# Why Actions and not a local script only: the build machine that prepares a
+# release cannot reach api.cloudflare.com, but a GitHub runner can. The
+# credential lives ONLY as an Actions secret — it is injected into the step
+# environment, never written to a file, never echoed, never committed.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN   scoped token with "Workers Scripts: Edit" and
+#                          "Account Settings: Read" (Durable Objects ride on
+#                          Workers Scripts). Rotate it freely; nothing in the
+#                          repo depends on its value.
+#   CLOUDFLARE_ACCOUNT_ID  the account id (dash.cloudflare.com → Workers).
+# Optional:
+#   CLOUDFLARE_WORKER_URL  deployed origin, for the post-deploy smoke without
+#                          parsing wrangler output (e.g. an existing custom
+#                          domain). Defaults to the workers.dev URL.
+#   DREAMTX_ADMIN_TOKEN    if set, syncs the optional /admin/status secret.
+#
+# Triggers:
+#   - push to main touching worker/** → deploy
+#   - manual "Run workflow" (with an optional dry-run toggle)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "worker/**"
+      - "core/crates/deck-core/**"
+      - ".github/workflows/deploy-worker.yml"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and typecheck only (no deploy)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: deploy-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: build + deploy worker
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: worker
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Worker bundles the real Rust deck-core compiled to wasm.
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack
+        run: cargo install wasm-pack --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - run: npm ci --no-audit --no-fund
+      - name: Build the Rust wasm engine
+        run: npm run build:wasm
+      - run: npm run typecheck
+      - run: npm run test:unit
+
+      # The token must exist before we spend time on the e2e suites; fail
+      # early with an actionable message rather than mid-deploy.
+      - name: Check Cloudflare credentials
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID must be set as repository secrets (Settings → Secrets and variables → Actions)."
+            exit 1
+          fi
+          npx wrangler whoami
+
+      # End-to-end MCP flow against a local workerd with the real wasm engine.
+      - run: npm run test:e2e
+      - run: npm run test:e2e:hardening
+
+      - name: Deploy
+        if: ${{ !inputs.dry_run }}
+        id: deploy
+        run: |
+          set +e
+          output="$(npx wrangler deploy 2>&1)"
+          status=$?
+          # Print the output but redact any token-shaped value defensively.
+          printf '%s\n' "$output" | sed -E 's/(cfat_|CLOUDFLARE_API_TOKEN=)[A-Za-z0-9_-]+/\1[redacted]/g'
+          if [ $status -ne 0 ]; then
+            echo "::error::wrangler deploy failed (exit $status)"
+            exit $status
+          fi
+          url="$(printf '%s\n' "$output" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n 1 || true)"
+          echo "worker_url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: Optional admin secret sync
+        if: ${{ !inputs.dry_run && secrets.DREAMTX_ADMIN_TOKEN != '' }}
+        run: printf '%s' "$DREAMTX_ADMIN_TOKEN" | npx wrangler secret put DREAMTX_ADMIN_TOKEN
+        env:
+          DREAMTX_ADMIN_TOKEN: ${{ secrets.DREAMTX_ADMIN_TOKEN }}
+
+      - name: Post-deploy health smoke
+        if: ${{ !inputs.dry_run }}
+        env:
+          WORKER_URL: ${{ secrets.CLOUDFLARE_WORKER_URL }}
+          DETECTED_URL: ${{ steps.deploy.outputs.worker_url }}
+        run: |
+          url="${WORKER_URL:-$DETECTED_URL}"
+          if [ -z "$url" ]; then
+            echo "::error::No worker URL: set CLOUDFLARE_WORKER_URL or let wrangler report the workers.dev URL."
+            exit 1
+          fi
+          url="${url%/}"
+          for attempt in $(seq 1 15); do
+            if body="$(curl -fsS --max-time 10 "$url/health")"; then
+              echo "$body"
+              echo "$body" | node --input-type=module -e '
+                let s = ""; for await (const c of process.stdin) s += c;
+                const h = JSON.parse(s);
+                if (h.ok !== true) { console.error("health not ok"); process.exit(1); }
+                if (h.engine !== "wasm") { console.error("engine is not the Rust wasm engine:", h.engine); process.exit(1); }
+                console.log("health OK — wasm engine ready");
+              '
+              echo "Deployed: $url"
+              echo "### DreamTX worker deployed" >> "$GITHUB_STEP_SUMMARY"
+              echo "- URL: $url" >> "$GITHUB_STEP_SUMMARY"
+              echo "- engine: wasm (Rust deck-core)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::$url/health did not answer after deploy"
+          exit 1

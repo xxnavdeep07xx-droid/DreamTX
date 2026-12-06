@@ -1,14 +1,17 @@
 {
   "name": "dreamtx-worker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build:wasm": "wasm-pack build ../core/crates/deck-core --target web --out-dir \"$PWD/wasm\" --release --features wasm",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/",
+    "test:unit": "node --experimental-strip-types --import ./test/setup.mjs --test test/unit.test.mjs",
+    "test:e2e": "node --test test/mcp-flow.test.mjs",
+    "test": "npm run test:unit && npm run test:e2e && npm run test:e2e:hardening",
     "dev": "npm run build:wasm && wrangler dev",
-    "deploy": "npm run build:wasm && wrangler deploy"
+    "deploy": "npm run build:wasm && wrangler deploy",
+    "test:e2e:hardening": "node --test test/hardening.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241224.0",

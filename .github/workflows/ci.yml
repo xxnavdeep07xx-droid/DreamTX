@@ -50,9 +50,14 @@ jobs:
       # ever drift (crate rename, wasm-pack change), this is where it shows.
       - run: ls -la wasm
       - run: npx tsc --noEmit
+      # Unit tests for the pure pieces (chunked deck store, auth, helpers).
+      - run: npm run test:unit
       # End-to-end MCP flow against a local Worker (wrangler dev): pairing,
       # handshake, deck mutation through the wasm engine, app-visible update.
-      - run: node --test test/
+      - run: npm run test:e2e
+      # Backend hardening e2e: websocket upgrade, chunked persistence above
+      # the DO value ceiling, version serialization, deck-key rotation, revoke.
+      - run: npm run test:e2e:hardening
 
   app-analyze:
     name: flutter analyze + tests

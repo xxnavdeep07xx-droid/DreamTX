@@ -652,6 +652,9 @@ void main() {
 
     expect(find.text('Pair with your AI'), findsOneWidget);
     expect(find.text('Generate pairing code'), findsOneWidget);
+    // Revoke only exists once a pairing does (it is the kill switch for the
+    // MCP URL, not a general reset).
+    expect(find.text('Revoke'), findsNothing);
 
     // No server URL set: the failure is immediate and visible — no network
     // call may even start (pairing is fully independent of startup state).

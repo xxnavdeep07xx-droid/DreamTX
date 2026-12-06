@@ -1,0 +1,290 @@
+/**
+ * Backend hardening e2e — runs against a REAL local Worker (wrangler dev,
+ * the same workerd runtime and bundling as production).
+ *
+ *   npm run test:e2e:hardening
+ *
+ * What this protects (each line was a real defect found while building the
+ * production backend):
+ *
+ *  1. The live-update WebSocket completes its upgrade. The Worker used to
+ *     rebuild the Durable Object's 101 response through `new Response(...)`,
+ *     which throws for status 101 — so every upgrade was a 500 and the app's
+ *     "watch the AI build live" leg could never have worked in production.
+ *  2. Decks larger than a single Durable Object value (>128 KiB) persist
+ *     and round-trip (chunked storage), stale chunks are dropped when a deck
+ *     shrinks, and an over-cap push is refused with 413 without corrupting
+ *     the stored deck.
+ *  3. Writes are serialized: concurrent mutations get distinct, increasing
+ *     versions and none is lost.
+ *  4. The app's sync surface is gated by the pairing-minted deck access key
+ *     (re-pairing rotates it; a keyless push onto a keyed deck is refused).
+ *  5. /pair/revoke kills the MCP URL immediately.
+ *  6. /admin/status is absent (404) unless DREAMTX_ADMIN_TOKEN is configured.
+ *
+ * Like the MCP flow test, this spawns `wrangler dev` itself. It does not
+ * need the wasm engine: it exercises storage, auth, versioning and the
+ * socket, all of which are engine-independent.
+ */
+import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+
+const WORKER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const BASE = process.env.HARDENING_BASE_URL ?? "http://127.0.0.1:8788";
+const DECK_ID = "hardening_deck";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const logs = [];
+let child = null;
+let pairing = null;
+
+before(async () => {
+  child = spawn("npx", ["wrangler", "dev", "--local", "--port", "8788", "--ip", "127.0.0.1"], {
+    cwd: WORKER_ROOT,
+    detached: true,
+    env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "true" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.on("data", (d) => logs.push(d.toString()));
+  child.stderr.on("data", (d) => logs.push(d.toString()));
+  for (let i = 0; i < 120; i++) {
+    if (child.exitCode !== null) break;
+    try {
+      if ((await fetch(`${BASE}/health`)).ok) return;
+    } catch {}
+    await sleep(500);
+  }
+  throw new Error(`wrangler dev did not answer within 120s:\n${logs.slice(-30).join("")}`);
+});
+
+after(() => {
+  if (!child) return;
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    child.kill("SIGTERM");
+  }
+});
+
+const headers = (key) => ({
+  "content-type": "application/json",
+  ...(key ? { "x-dreamtx-deck-key": key } : {}),
+});
+
+async function post(pathname, body, key) {
+  const r = await fetch(`${BASE}${pathname}`, {
+    method: "POST",
+    headers: headers(key),
+    body: JSON.stringify(body),
+  });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+
+async function state() {
+  const r = await fetch(`${BASE}/decks/${DECK_ID}/state`);
+  return (await r.json()) ?? {};
+}
+
+/** Open the deck socket with ?key= (browsers cannot set WS headers). */
+function socket(key) {
+  return new Promise((resolve) => {
+    const url = `ws://${BASE.replace(/^http:\/\//, "")}/decks/${DECK_ID}/ws${key ? `?key=${encodeURIComponent(key)}` : ""}`;
+    const ws = new WebSocket(url);
+    const messages = [];
+    let settled = false;
+    const finish = (opened) => {
+      if (settled) return;
+      settled = true;
+      try {
+        ws.close();
+      } catch {}
+      resolve({ opened, messages });
+    };
+    ws.onopen = () => ws.send(JSON.stringify({ type: "subscribe", since_version: 0 }));
+    ws.onmessage = (e) => messages.push(JSON.parse(e.data));
+    ws.onerror = () => finish(false);
+    ws.onclose = () => finish(messages.length > 0);
+    setTimeout(() => finish(messages.length > 0), 3000);
+  });
+}
+
+test("pairing mints a deck access key and revoke kills the MCP URL", async () => {
+  const pair = await post("/pair", { deckId: DECK_ID });
+  assert.equal(pair.status, 200, JSON.stringify(pair.body));
+  assert.match(pair.body.code, /^\d{4}$/);
+  assert.match(pair.body.token, /^\d{4}-[A-Z0-9]{8}$/);
+  assert.match(pair.body.pairingKey, /^[A-Za-z0-9_-]{32}$/, "32-char base64url deck key");
+  pairing = pair.body;
+
+  const ping = await post(`/p/${pair.body.token}/mcp`, { jsonrpc: "2.0", id: 1, method: "ping" });
+  assert.equal(ping.status, 200, "pairing token authorizes MCP");
+
+  const revoked = await post("/pair/revoke", { deckId: DECK_ID });
+  assert.equal(revoked.body.ok, true);
+  const after = await post(`/p/${pair.body.token}/mcp`, { jsonrpc: "2.0", id: 2, method: "ping" });
+  assert.equal(after.status, 401, "a revoked pairing URL stops working immediately");
+});
+
+test("large decks persist in chunks, shrink cleanly, and refuse an over-cap push", async () => {
+  const fresh = await post("/pair", { deckId: DECK_ID });
+  pairing = fresh.body;
+  const key = pairing.pairingKey;
+
+  const slides = Array.from({ length: 350 }, (_, i) => ({
+    id: `s${i}`,
+    archetype: "statement",
+    content: { kind: "statement", title: `Slide ${i}`, body: "Lorem ipsum ".repeat(80) },
+    objects: [{ id: `o${i}`, kind: "text", text: "x".repeat(1200) }],
+  }));
+  const deck = { id: DECK_ID, title: "Big", version: 1, dna: { family: "swiss_editorial", seed: 42 }, slides };
+  assert.ok(JSON.stringify(deck).length > 128 * 1024, "fixture must exceed the single-value ceiling");
+
+  const init = await post(`/decks/${DECK_ID}/init`, { deck }, key);
+  assert.equal(init.status, 200, JSON.stringify(init.body));
+
+  const s1 = await state();
+  assert.equal(s1.slides, 350, "all 350 slides stored");
+  assert.equal(s1.deck.slides[349].objects[0].text.length, 1200, "content intact after chunking");
+
+  const small = { ...deck, slides: deck.slides.slice(0, 3) };
+  const shrink = await post(`/decks/${DECK_ID}/init`, { deck: small }, key);
+  assert.equal(shrink.status, 200, JSON.stringify(shrink.body));
+  const s2 = await state();
+  assert.equal(s2.slides, 3, "stale chunks are dropped when the deck shrinks");
+  assert.equal(s2.deck.slides.length, 3);
+
+  const huge = { id: DECK_ID, slides: [{ id: "s0", blob: "y".repeat(4 * 1024 * 1024) }] };
+  const over = await post(`/decks/${DECK_ID}/init`, { deck: huge }, key);
+  assert.equal(over.status, 413, "over-cap decks are refused, not truncated");
+  const s3 = await state();
+  assert.equal(s3.slides, 3, "the stored deck survives a rejected oversized push");
+});
+
+test("the app sync surface is gated by the deck key", async () => {
+  const key = pairing.pairingKey;
+  const noKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } });
+  assert.equal(noKey.status, 401, "keyless write onto a keyed deck is refused");
+  const wrongKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } }, "A".repeat(32));
+  assert.equal(wrongKey.status, 401, "a wrong key is refused");
+  const badShape = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide" } }, "short");
+  assert.equal(badShape.status, 401, "a malformed key is refused");
+  const ok = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } }, key);
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+  assert.equal(ok.body.keyed, true);
+
+  // Only deck mutations are accepted here; exports are not an app route.
+  const notMutation = await post(`/decks/${DECK_ID}/op`, { command: { op: "export_pptx" } }, key);
+  assert.equal(notMutation.status, 400);
+  assert.match(notMutation.body.error, /not a deck mutation/);
+
+  // A keyless push onto a keyed deck cannot overwrite it.
+  const keylessInit = await post(`/decks/${DECK_ID}/init`, { deck: { id: DECK_ID, slides: [] } });
+  assert.equal(keylessInit.status, 401, "keyless re-init is refused once a key is bound");
+});
+
+test("re-pairing rotates the deck key", async () => {
+  const before = pairing.pairingKey;
+  const fresh = await post("/pair", { deckId: DECK_ID });
+  assert.match(fresh.body.pairingKey, /^[A-Za-z0-9_-]{32}$/);
+  assert.notEqual(fresh.body.pairingKey, before, "each pairing mints a new key");
+
+  const reinit = await post(`/decks/${DECK_ID}/init`, { deck: { id: DECK_ID, slides: [{ id: "s1" }] } }, fresh.body.pairingKey);
+  assert.equal(reinit.status, 200, JSON.stringify(reinit.body));
+
+  const withNew = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, fresh.body.pairingKey);
+  assert.equal(withNew.status, 200, "the new key works");
+  const withOld = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, before);
+  assert.equal(withOld.status, 401, "the old key stops working");
+  pairing = fresh.body;
+});
+
+test("live socket: key-gated upgrade, then hello + snapshot", async () => {
+  const closed = await socket(null);
+  assert.equal(closed.opened, false, "an unkeyed upgrade is refused");
+
+  const open = await socket(pairing.pairingKey);
+  assert.equal(open.opened, true, `upgrade must complete (got ${JSON.stringify(open.messages)})`);
+  assert.ok(open.messages.some((m) => m.type === "hello"), "hello frame");
+  const snap = open.messages.find((m) => m.type === "snapshot");
+  assert.ok(snap, "snapshot frame");
+  assert.ok(snap.deck && Array.isArray(snap.deck.slides), "snapshot carries the real deck");
+});
+
+test("writes are serialized: concurrent mutations get distinct, increasing versions", async () => {
+  const key = pairing.pairingKey;
+  const s0 = await state();
+  const before = s0.version;
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () =>
+      post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, key).then((r) => r.body),
+    ),
+  );
+  const versions = results.map((r) => r.version).sort((a, b) => a - b);
+  assert.equal(new Set(versions).size, 8, `versions must not collide: ${JSON.stringify(versions)}`);
+  assert.deepEqual(versions, Array.from({ length: 8 }, (_, i) => before + 1 + i), "strictly monotonic");
+  const after = await state();
+  const beforeSlides = s0.slides;
+  assert.equal(after.slides, beforeSlides + 8, "every concurrent write landed exactly once");
+  assert.equal(results.filter((r) => r.ok).length, 8, "every concurrent write reported success");
+});
+
+test("/admin/status is absent unless DREAMTX_ADMIN_TOKEN is configured", async () => {
+  const r = await fetch(`${BASE}/admin/status`);
+  assert.equal(r.status, 404, "no admin surface without the secret");
+  const health = await (await fetch(`${BASE}/health`)).json();
+  assert.equal(health.admin, false);
+});
+
+test("CORS preflight echoes the caller origin", async () => {
+  const r = await fetch(`${BASE}/decks/${DECK_ID}/state`, {
+    method: "OPTIONS",
+    headers: { origin: "https://chat.example", "access-control-request-method": "POST" },
+  });
+  assert.equal(r.status, 204);
+  assert.equal(r.headers.get("access-control-allow-origin"), "https://chat.example");
+});
+
+test("the paired AI keeps working after the app binds its deck key", async () => {
+  // The exact production sequence: app pairs → app pushes baseline with the
+  // key → the AI (holding only the MCP URL) edits. The Worker must forward
+  // the paired deck key to the DO on the AI's behalf.
+  const pair = await post("/pair", { deckId: "ai_after_bind" });
+  const key = pair.body.pairingKey;
+  const mcpUrl = `/p/${pair.body.token}/mcp`;
+
+  const rpc = async (id, method, params) => {
+    const r = await post(mcpUrl, { jsonrpc: "2.0", id, method, params });
+    return { status: r.status, body: r.body };
+  };
+
+  const created = await rpc(1, "tools/call", { name: "create_deck", arguments: { title: "AI after bind" } });
+  assert.equal(created.body.result?.isError, undefined, JSON.stringify(created.body).slice(0, 300));
+  const deck = JSON.parse(created.body.result.content[0].text).deck;
+
+  const init = await post("/decks/ai_after_bind/init", { deck }, key);
+  assert.equal(init.status, 200, JSON.stringify(init.body));
+
+  // Now the app has bound its key. The AI cannot present it — but the
+  // pairing token is still valid, so its write must land.
+  const add = await rpc(2, "tools/call", { name: "add_slide", arguments: { archetype: "statement" } });
+  assert.equal(add.body.result?.isError, undefined, `AI write refused: ${JSON.stringify(add.body).slice(0, 300)}`);
+
+  const st = await (await fetch(`${BASE}/decks/ai_after_bind/state`)).json();
+  // create_deck is stateless (it does not touch the DO): the DO sees the
+  // app's /init (v1) and the AI's add_slide (v2).
+  assert.equal(st.version, 2, `init + AI write: ${st.version}`);
+  assert.equal(st.slides, deck.slides.length + 1, "the AI's slide is in the app-visible deck");
+
+  // The app's key flows the other way too: the AI's tool result carries the
+  // updated deck so the model can keep building from authoritative state.
+  const text = JSON.parse(add.body.result.content[0].text);
+  assert.ok(text.deck && text.deck.slides.length >= 2, "tool result returns the deck");
+
+  // And a revoked pairing locks the AI out on its very next call.
+  await post("/pair/revoke", { deckId: "ai_after_bind" });
+  const afterRevoke = await rpc(3, "tools/call", { name: "add_slide", arguments: { archetype: "split" } });
+  assert.equal(afterRevoke.status, 401, "revoked pairing stops the AI immediately");
+});

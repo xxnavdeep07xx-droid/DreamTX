@@ -64,7 +64,20 @@ See section 4 for the full PowerPoint Draw-tab map.
 
 ### Wave 4 — AI / Worker
 - [~] Ink → text / math: DROPPED (user decision). The MCP server is the core product, so handwriting recognition is out of scope.
-- [~] LIVE present (Registry DO + Deck DO + WebSocket broadcast): ON HOLD pending a decision after market feedback. Worker code exists in the repo but is not deployed (no Cloudflare account yet).
+- [~] LIVE present (Registry DO + Deck DO + WebSocket broadcast): ON HOLD pending a decision after market feedback. The transport is now production-ready (see the backend hardening entry below); presenting itself stays a v1.x decision.
+- [x] **Backend hardening (2026-12-06):** the worker is deployable through CI with a scoped
+  token kept only in Actions secrets. Fixed while hardening: the WebSocket upgrade was
+  destroyed by the Worker's response rewrite (status 101 cannot be reconstructed — the live
+  "watch the AI build" leg could never have worked in production); a hibernated Deck DO woke
+  with empty state and answered `subscribe` with a null deck; decks above the 128 KiB
+  Durable Object value ceiling lost every commit (now chunked, with stale-chunk cleanup,
+  a 4 MiB cap and an honest 413); concurrent reads/writes could overwrite each other's
+  versions (now serialized); `/decks/*` had no auth at all (now gated by a per-deck key
+  minted at pairing; deck ids are not secrets). Also: constant-time compares, WebCrypto
+  pairing secrets, 15-minute TTL configurable, one live pairing per deck, revoke wired to
+  the app, `/admin/status` behind an optional secret, CORS preflight for browser MCP
+  clients, retryable wasm init, and an honest engine identity on `/health`
+  (`wasm` / `wasm-stub` / `ts-fallback`).
 
 ### Non-goals (unchanged unless the user says otherwise)
 3D models, screen recording, compare/merge UI, B&W view.
@@ -155,6 +168,11 @@ Last reviewed: 2026-12-03 (latest app release v0.2.41).
 - [x] Design tab feature map (section 4b)
 - [x] Design drawer: Design tab opens a docked drawer like Insert and Files (families, shuffle, variants, slide graphics and background)
 - [x] MCP design surface complete (2026-12-06): live reads fixed + design ops exposed as MCP tools (worker-only)
+- [x] Backend hardening + CI deploy pipeline (2026-12-06): websocket upgrade fixed, chunked
+      deck persistence, serialized writes, per-deck access key, revoke in the app, CORS,
+      admin status, retryable engine init; `deploy-worker.yml` builds/tests/deploys/smokes
+      with the token in Actions secrets only. Tests: `test:unit` (pure modules),
+      `test:e2e` (MCP flow), `test:e2e:hardening` (websocket, 789 KiB deck, key rotation).
 - [x] Release v0.2.41 — 3 per-ABI release-signed APKs on GitHub Release (tag v0.2.41, CI green)
 - [~] Wave 4 (ink→text/math dropped per user decision; LIVE present on hold — needs Cloudflare token)
 - [ ] **v1.0.0 launch — section 7 (L0–L4)**
@@ -242,3 +260,11 @@ Any idea that arrives during L0–L4 is written here and **not started** unless 
 
 The frozen backlog becomes the v1.x menu — the user picks from it; it is not a
 queue to drain.
+
+- **2026-12-06:** Backend build-out pulled forward ("start building the backend"): the
+  worker is production-hardened and deployable from CI, with the Cloudflare credential held
+  only as a GitHub Actions secret (the build sandbox cannot reach api.cloudflare.com, so the
+  deploy runs on GitHub's runners). The app now sends the per-deck access key on
+  `/decks/<id>/init|ws`, reads `pairingKey` from the pairing response, and has a **Revoke**
+  button. Frozen backlog unchanged; L2's exit still requires a user-owned authenticated
+  deployment plus the live AI-client smoke checklist (`worker/DEPLOY.md` §4).

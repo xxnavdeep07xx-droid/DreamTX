@@ -1,9 +1,24 @@
 /// Runtime bindings for the DreamTX worker.
+///
+/// Imported from `./env` as a module, so it also brings the non-secret
+/// deploy-time vars and the optional server-admin secret in as one contract.
+/// Everything binding-like is optional: unit tests can build an Env stub
+/// without a Cloudflare account, and a missing binding fails loudly at use
+/// (index.ts answers 503 with a clear message) instead of crashing at boot.
 export interface Env {
   /** Pairing registry: token -> deck binding, TTL, attempt counters. */
-  REGISTRY: DurableObjectNamespace;
+  REGISTRY?: DurableObjectNamespace;
   /** One Durable Object per deck: authoritative state, version log, WS. */
-  DECKS: DurableObjectNamespace;
+  DECKS?: DurableObjectNamespace;
+  /** Non-secret deploy metadata (WORKER_VERSION, PAIRING_TTL_MINUTES). */
+  WORKER_VERSION?: string;
+  PAIRING_TTL_MINUTES?: string;
+  /**
+   * Optional server admin token (wrangler secret `DREAMTX_ADMIN_TOKEN`).
+   * When set, server-level reads (`/admin/status`) require it. Never
+   * required for the app's pairing flow — pairing alone gates decks.
+   */
+  DREAMTX_ADMIN_TOKEN?: string;
 }
 
 /** JSON value alias used across the MCP + engine boundary. */
@@ -22,21 +37,4 @@ export interface RpcResponse {
   id?: Json;
   result?: Json;
   error?: { code: number; message: string; data?: Json };
-}
-
-// ---- wasm pkg module declarations ---------------------------------------------
-
-// worker/wasm/ is a BUILD artifact (wasm-pack --target web, produced by
-// `npm run build:wasm`), deliberately not committed. These wildcard
-// declarations keep `tsc --noEmit` green before the build has run; once
-// worker/wasm/dreamtx.d.ts exists, TypeScript prefers the real one.
-
-declare module "*dreamtx.js" {
-  export default function init(module_or_path?: unknown): Promise<unknown>;
-  export function command(req: string): string;
-}
-
-declare module "*.wasm" {
-  const wasmModule: WebAssembly.Module;
-  export default wasmModule;
 }
