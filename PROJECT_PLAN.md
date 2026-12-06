@@ -261,6 +261,12 @@ Any idea that arrives during L0–L4 is written here and **not started** unless 
 The frozen backlog becomes the v1.x menu — the user picks from it; it is not a
 queue to drain.
 
+- **2026-12-06 (backend build-out, PRs #60–#61 merged):** CI green on main including the
+  worker job against the **real Rust wasm engine** (unit 10, MCP e2e 5, hardening e2e 9).
+  `deploy-worker` runs the full pipeline and stops by design at its credential gate until
+  `CLOUDFLARE_API_TOKEN` + `CLOUDFLARE_ACCOUNT_ID` exist as repository secrets — that is
+  the only step left for L2 (`worker/DEPLOY.md` §1, then Run workflow). No Cloudflare
+  token is stored anywhere in the repo, Actions, or chat.
 - **2026-12-06:** Backend build-out pulled forward ("start building the backend"): the
   worker is production-hardened and deployable from CI, with the Cloudflare credential held
   only as a GitHub Actions secret (the build sandbox cannot reach api.cloudflare.com, so the
