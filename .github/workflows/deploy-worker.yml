@@ -161,6 +161,11 @@ jobs:
           fi
           url="$(printf '%s\n' "$output" | grep -Eo 'https://[^[:space:]]+\.workers\.dev' | tail -n 1 || true)"
           echo "worker_url=$url" >> "$GITHUB_OUTPUT"
+          if [ -n "$url" ]; then
+            echo "::notice title=Deployed worker::URL: $url  (paste into the DreamTX pairing sheet)"
+          else
+            echo "::warning::Wrangler reported no workers.dev URL; set CLOUDFLARE_WORKER_URL so the smoke check can reach the worker."
+          fi
 
       - name: Optional admin secret sync
         if: ${{ !inputs.dry_run }}
@@ -198,9 +203,20 @@ jobs:
                 console.log("health OK — wasm engine ready");
               '
               echo "Deployed: $url"
-              echo "### DreamTX worker deployed" >> "$GITHUB_STEP_SUMMARY"
-              echo "- URL: $url" >> "$GITHUB_STEP_SUMMARY"
-              echo "- engine: wasm (Rust deck-core)" >> "$GITHUB_STEP_SUMMARY"
+              echo "health: $body"
+              {
+                echo "### DreamTX worker deployed"
+                echo ""
+                echo "**MCP / app base URL (paste this into the DreamTX pairing sheet):**"
+                echo ""
+                echo '```'
+                echo "$url"
+                echo '```' 
+                echo ""
+                echo "- engine: wasm (Rust deck-core)"
+                echo "- health: ok true, engine wasm, bindings present"
+                echo "- pairing: the app asks \$url/pair; the MCP URL is \$url/p/<code>-<secret>/mcp"
+              } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep 2
