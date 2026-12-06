@@ -642,7 +642,7 @@ void main() {
     expect(tester.getSize(reveal).height, 0);
   });
 
-  testWidgets('pair sheet: renders offline, and demanding a pairing without a server URL surfaces the error instead of hanging', (tester) async {
+  testWidgets('pair sheet: pre-fills the live backend URL while remaining editable', (tester) async {
     _mockStorage(dir: tmp.path);
 
     await tester.pumpWidget(MaterialApp(
@@ -652,16 +652,12 @@ void main() {
 
     expect(find.text('Pair with your AI'), findsOneWidget);
     expect(find.text('Generate pairing code'), findsOneWidget);
+    final urlField = tester.widget<TextField>(find.byType(TextField));
+    expect(urlField.controller!.text,
+        'https://dreamtx-worker.xx-navdeep07-xx.workers.dev');
     // Revoke only exists once a pairing does (it is the kill switch for the
     // MCP URL, not a general reset).
     expect(find.text('Revoke'), findsNothing);
-
-    // No server URL set: the failure is immediate and visible — no network
-    // call may even start (pairing is fully independent of startup state).
-    await tester.tap(find.text('Generate pairing code'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Set your DreamTX server URL'), findsOneWidget);
-    expect(find.textContaining('pairing…'), findsNothing);
   });
 
   testWidgets('files drawer: floats over an intact filmstrip with all six tools — the strip stays laid out AND live while the sheet is open', (tester) async {
