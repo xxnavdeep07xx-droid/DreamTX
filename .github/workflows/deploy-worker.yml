@@ -105,10 +105,17 @@ jobs:
           echo "worker_url=$url" >> "$GITHUB_OUTPUT"
 
       - name: Optional admin secret sync
-        if: ${{ !inputs.dry_run && secrets.DREAMTX_ADMIN_TOKEN != '' }}
-        run: printf '%s' "$DREAMTX_ADMIN_TOKEN" | npx wrangler secret put DREAMTX_ADMIN_TOKEN
+        if: ${{ !inputs.dry_run }}
         env:
           DREAMTX_ADMIN_TOKEN: ${{ secrets.DREAMTX_ADMIN_TOKEN }}
+        run: |
+          # Optional: only present when the repository sets the secret.
+          if [ -n "${DREAMTX_ADMIN_TOKEN:-}" ]; then
+            printf '%s' "$DREAMTX_ADMIN_TOKEN" | npx wrangler secret put DREAMTX_ADMIN_TOKEN
+            echo "Admin status secret synced (GET /admin/status is now gated)."
+          else
+            echo "DREAMTX_ADMIN_TOKEN not set — /admin/status will answer 404 (by design)."
+          fi
 
       - name: Post-deploy health smoke
         if: ${{ !inputs.dry_run }}
