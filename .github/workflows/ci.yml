@@ -74,12 +74,43 @@ jobs:
               | head -40 | sed 's/^/::error::/'
           fi
           exit $code
-      # End-to-end MCP flow against a local Worker (wrangler dev): pairing,
-      # handshake, deck mutation through the wasm engine, app-visible update.
-      - run: npm run test:e2e
-      # Backend hardening e2e: websocket upgrade, chunked persistence above
-      # the DO value ceiling, version serialization, deck-key rotation, revoke.
-      - run: npm run test:e2e:hardening
+      # End-to-end suites run against a local workerd. Both are wrapped so a
+      # failure prints a summary + ::error:: annotations — the raw log
+      # endpoint is not always reachable from where this repo is inspected.
+      - name: mcp flow e2e
+        run: |
+          set +e
+          npm run test:e2e > e2e.txt 2>&1
+          code=$?
+          tail -n 80 e2e.txt
+          if [ "$code" -ne 0 ]; then
+            {
+              echo "### mcp flow e2e"
+              echo '```'
+              tail -c 40000 e2e.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(not ok|# (pass|fail))|error:|Expected|actual|wrangler' e2e.txt \
+              | head -40 | sed 's/^/::error::/'
+          fi
+          exit $code
+      - name: hardening e2e
+        run: |
+          set +e
+          npm run test:e2e:hardening > hardening.txt 2>&1
+          code=$?
+          tail -n 100 hardening.txt
+          if [ "$code" -ne 0 ]; then
+            {
+              echo "### hardening e2e"
+              echo '```'
+              tail -c 40000 hardening.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(not ok|# (pass|fail))|error:|Expected|actual|wrangler|Error' hardening.txt \
+              | head -40 | sed 's/^/::error::/'
+          fi
+          exit $code
 
   app-analyze:
     name: flutter analyze + tests

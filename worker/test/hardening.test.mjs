@@ -34,7 +34,12 @@ import path from "node:path";
 
 const WORKER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.HARDENING_BASE_URL ?? "http://127.0.0.1:8788";
-const DECK_ID = "hardening_deck";
+// Per-process namespace: Durable Object state persists in .wrangler/state,
+// so fixed deck ids made a second run inherit the first run's key and
+// version (test 9 caught this). Every id in this file derives from RUN.
+const RUN = `h${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
+const DECK_ID = `${RUN}_deck`;
+const AI_DECK_ID = `${RUN}_ai`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const logs = [];
@@ -186,6 +191,7 @@ test("the app sync surface is gated by the deck key", async () => {
 });
 
 test("re-pairing rotates the deck key", async () => {
+  // Same deck; test 3 left a key bound via /init on the app side.
   const before = pairing.pairingKey;
   const fresh = await post("/pair", { deckId: DECK_ID });
   assert.match(fresh.body.pairingKey, /^[A-Za-z0-9_-]{32}$/);
@@ -251,7 +257,7 @@ test("the paired AI keeps working after the app binds its deck key", async () =>
   // The exact production sequence: app pairs → app pushes baseline with the
   // key → the AI (holding only the MCP URL) edits. The Worker must forward
   // the paired deck key to the DO on the AI's behalf.
-  const pair = await post("/pair", { deckId: "ai_after_bind" });
+  const pair = await post("/pair", { deckId: AI_DECK_ID });
   const key = pair.body.pairingKey;
   const mcpUrl = `/p/${pair.body.token}/mcp`;
 
@@ -264,18 +270,18 @@ test("the paired AI keeps working after the app binds its deck key", async () =>
   assert.equal(created.body.result?.isError, undefined, JSON.stringify(created.body).slice(0, 300));
   const deck = JSON.parse(created.body.result.content[0].text).deck;
 
-  const init = await post("/decks/ai_after_bind/init", { deck }, key);
+  const init = await post(`/decks/${AI_DECK_ID}/init`, { deck }, key);
   assert.equal(init.status, 200, JSON.stringify(init.body));
 
   // Now the app has bound its key. The AI cannot present it — but the
   // pairing token is still valid, so its write must land.
+  const v0 = (await (await fetch(`${BASE}/decks/${AI_DECK_ID}/state`)).json()).version;
   const add = await rpc(2, "tools/call", { name: "add_slide", arguments: { archetype: "statement" } });
   assert.equal(add.body.result?.isError, undefined, `AI write refused: ${JSON.stringify(add.body).slice(0, 300)}`);
 
-  const st = await (await fetch(`${BASE}/decks/ai_after_bind/state`)).json();
-  // create_deck is stateless (it does not touch the DO): the DO sees the
-  // app's /init (v1) and the AI's add_slide (v2).
-  assert.equal(st.version, 2, `init + AI write: ${st.version}`);
+  const st = await (await fetch(`${BASE}/decks/${AI_DECK_ID}/state`)).json();
+  // The app's /init bumps once, the AI's add_slide bumps once.
+  assert.equal(st.version, v0 + 1, `one bump for the AI write: ${v0} → ${st.version}`);
   assert.equal(st.slides, deck.slides.length + 1, "the AI's slide is in the app-visible deck");
 
   // The app's key flows the other way too: the AI's tool result carries the
@@ -284,7 +290,7 @@ test("the paired AI keeps working after the app binds its deck key", async () =>
   assert.ok(text.deck && text.deck.slides.length >= 2, "tool result returns the deck");
 
   // And a revoked pairing locks the AI out on its very next call.
-  await post("/pair/revoke", { deckId: "ai_after_bind" });
+  await post("/pair/revoke", { deckId: AI_DECK_ID });
   const afterRevoke = await rpc(3, "tools/call", { name: "add_slide", arguments: { archetype: "split" } });
   assert.equal(afterRevoke.status, 401, "revoked pairing stops the AI immediately");
 });
