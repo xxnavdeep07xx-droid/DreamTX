@@ -56,6 +56,7 @@ class _PairSheetState extends State<PairSheet> {
   WebSocket? _ws;
   int? _lastVersion;
   bool _disposed = false;
+  bool _showServerUrl = false;
 
   /// Owned by this state and disposed with it — the URL field used to build
   /// a fresh controller per frame, leaking one per keystroke.
@@ -175,16 +176,41 @@ class _PairSheetState extends State<PairSheet> {
         });
       }
     } catch (e) {
-      // Bounded and visible: a dead server is an error in seconds, not a
-      // permanent "pairing…" badge.
+      // Keep platform-specific networking details (including the hostname)
+      // out of the UI. The diagnostic stays in the device log.
+      print('[pair-sheet] pairing request failed: $e');
       _update(() {
-        _error = 'server unreachable: $e';
+        _error = _pairErrorMessage(e);
         _status = 'idle';
       });
     } finally {
       // The client is always released, success or failure.
       http.close();
     }
+  }
+
+  String _pairErrorMessage(Object error) {
+    if (error is SocketException) {
+      final details =
+          '${error.message} ${error.osError?.message ?? ''}'.toLowerCase();
+      if (details.contains('failed host lookup') ||
+          details.contains('no address associated') ||
+          details.contains('name or service not known')) {
+        return 'Couldn’t find the DreamTX server on this network. Check your '
+            'connection, VPN or Private DNS, then try again.';
+      }
+      return 'Could not connect to the DreamTX server. Check your connection '
+          'and try again.';
+    }
+    if (error is TimeoutException) {
+      return 'The DreamTX server took too long to respond. Please try again.';
+    }
+    if (error is HandshakeException) {
+      return 'A secure connection to the DreamTX server could not be made. '
+          'Check your device date and network, then try again.';
+    }
+    return 'Could not pair with the DreamTX server. Check your connection '
+        'and try again.';
   }
 
   /// The per-deck access key the server mints with a pairing. Accepts the
@@ -347,21 +373,42 @@ class _PairSheetState extends State<PairSheet> {
                 'It controls this deck only — for 15 minutes.',
               ),
               const SizedBox(height: 16),
-              TextField(
-                style: const TextStyle(color: kText, fontSize: 14),
-                cursorColor: kPurple,
-                decoration: darkInput(
-                  label: 'DreamTX server URL',
-                  // The deployed DreamTX backend. Users can override it with
-                  // their own worker; the field stays editable and the value
-                  // is persisted, so this is a starting point, not a lock-in.
-                  hint: _kDefaultServerUrl,
-                ),
-                controller: _urlField,
-                onChanged: (v) => _serverUrl = v,
-                onSubmitted: _saveServerUrl,
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _serverUrl == _kDefaultServerUrl
+                          ? 'Server: DreamTX Cloud'
+                          : 'Server: Custom',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _showServerUrl = !_showServerUrl),
+                    icon: Icon(
+                      _showServerUrl ? Icons.expand_less : Icons.edit_outlined,
+                      size: 18,
+                    ),
+                    label: Text(_showServerUrl ? 'Hide URL' : 'Change'),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
+              if (_showServerUrl) ...[
+                TextField(
+                  style: const TextStyle(color: kText, fontSize: 14),
+                  cursorColor: kPurple,
+                  decoration: darkInput(
+                    label: 'Custom DreamTX server URL',
+                    hint: _kDefaultServerUrl,
+                  ),
+                  controller: _urlField,
+                  onChanged: (v) => setState(() => _serverUrl = v.trim()),
+                  onSubmitted: _saveServerUrl,
+                ),
+                const SizedBox(height: 12),
+              ],
+              const SizedBox(height: 4),
               if (mcpUrl != null) ...[
                 _CopyRow(
                     label: 'Pairing code', value: pairing!['code'].toString()),
