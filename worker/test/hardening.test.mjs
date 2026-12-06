@@ -162,11 +162,22 @@ test("large decks persist in chunks, shrink cleanly, and refuse an over-cap push
   pairing = fresh.body;
   const key = pairing.pairingKey;
 
+  // Every slide must deserialize as deck-core's Slide: content is tagged by
+  // `kind` and each archetype has REQUIRED fields (statement needs `text`),
+  // and objects must be Shapes (preset/x/y/w/h) — a `{kind:"text"}` object is
+  // rejected wholesale. The bulk comes from long text, not invented fields.
   const slides = Array.from({ length: 350 }, (_, i) => ({
     id: `s${i}`,
     archetype: "statement",
-    content: { kind: "statement", title: `Slide ${i}`, body: "Lorem ipsum ".repeat(80) },
-    objects: [{ id: `o${i}`, kind: "text", text: "x".repeat(1200) }],
+    content: { kind: "statement", text: `Slide ${i}. ${"Lorem ipsum dolor sit amet. ".repeat(40)}` },
+    objects: [
+      {
+        id: `o${i}`,
+        preset: "rect",
+        x: 40, y: 40, w: 600, h: 120,
+        fill: { type: "solid", color: "1A4FBF" },
+      },
+    ],
   }));
   const deck = { id: DECK_ID, title: "Big", version: 1, dna: { family: "swiss_editorial", seed: 42 }, slides };
   assert.ok(JSON.stringify(deck).length > 128 * 1024, "fixture must exceed the single-value ceiling");
@@ -177,7 +188,8 @@ test("large decks persist in chunks, shrink cleanly, and refuse an over-cap push
 
   const s1 = await state();
   assert.equal(s1.slides, 350, "all 350 slides stored");
-  assert.equal(s1.deck.slides[349].objects[0].text.length, 1200, "content intact after chunking");
+  assert.equal(s1.deck.slides[349].objects[0].preset, "rect", "object content intact after chunking");
+  assert.ok(s1.deck.slides[349].content.text.includes("Slide 349"), "slide text intact after chunking");
 
   const small = { ...deck, slides: deck.slides.slice(0, 3) };
   const shrink = await post(`/decks/${DECK_ID}/init`, { deck: small }, key);
