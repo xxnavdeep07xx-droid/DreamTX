@@ -28,6 +28,35 @@ One-time setup in **Settings → Secrets and variables → Actions**:
 | `CLOUDFLARE_WORKER_URL` | no | The worker origin for the smoke check when it is not the plain `*.workers.dev` URL (custom domain, or a stable hostname). |
 | `DREAMTX_ADMIN_TOKEN` | no | Enables `GET /admin/status`. Must be ≥16 characters. Absent → the route answers 404. |
 
+### First run: reading the result
+
+The workflow does everything that needs no Cloudflare account *first* — build
+wasm, typecheck, unit tests, both end-to-end suites, and an offline bundle
+validation (`wrangler deploy --dry-run`). If a run is red, the failing step
+tells you which layer is broken:
+
+| Failing step | Meaning |
+|---|---|
+| build wasm / typecheck / unit / e2e / bundle validation | A code problem — the deploy never started. Nothing was changed in your Cloudflare account. |
+| **Check Cloudflare credentials** | The one blocker you fix: a missing or wrongly-named secret (see below), or a token Cloudflare rejected. |
+| Deploy | Credentials are fine; read the Cloudflare error. |
+| Post-deploy health smoke | The Worker deployed but `/health` does not report `engine: "wasm"` — usually the wasm build was skipped. |
+
+A red run **before** the credential steps is not a failed deploy — nothing was
+uploaded. Once both secrets exist, only `Deploy` and the smoke check remain.
+
+The gate distinguishes the three common mistakes and never prints a value:
+
+- **Missing** → names the exact missing secret(s).
+- **Found under Variables instead of Secrets** → tells you to move it (a token
+  in Variables is readable by anyone who can read the repo).
+- **Present but rejected** → the token is expired/revoked, lacks
+  `Workers Scripts: Edit`, or the account id belongs to a different account.
+
+`scripts/deploy-worker.sh` runs the same pipeline locally and ends with the
+same `wrangler deploy --dry-run` check, so a bundle that cannot upload is
+caught before it reaches CI.
+
 Creating the token: Cloudflare dashboard → **My Profile → API Tokens →
 Create Token → Custom token** → permission `Account → Workers Scripts →
 Edit`, `Account → Account Settings → Read` → scope to the one account →
