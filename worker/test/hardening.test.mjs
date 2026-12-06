@@ -196,13 +196,14 @@ test("large decks persist in chunks, shrink cleanly, and refuse an over-cap push
 test("the app sync surface is gated by the deck key", async () => {
   const key = pairing.pairingKey;
   diag("t3 start", `key=${key.slice(0, 4)}…`, await describe());
-  const noKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } });
+  const noKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement", content: { kind: "statement", text: "A guarded write." } } });
   assert.equal(noKey.status, 401, `keyless write: ${JSON.stringify(noKey.body)} | ${await describe()}`);
-  const wrongKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } }, "A".repeat(32));
+  const wrongKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement", content: { kind: "statement", text: "A guarded write." } } }, "A".repeat(32));
   assert.equal(wrongKey.status, 401, "a wrong key is refused");
   const badShape = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide" } }, "short");
   assert.equal(badShape.status, 401, "a malformed key is refused");
-  const ok = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } }, key);
+  assert.match(JSON.stringify(badShape.body), /key/, "the refusal names the credential");
+  const ok = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement", content: { kind: "statement", text: "A guarded write." } } }, key);
   diag("t3 keyed op", `status=${ok.status}`, JSON.stringify(ok.body), await describe());
   assert.equal(ok.status, 200, `keyed write: ${JSON.stringify(ok.body)} | ${await describe()}`);
   assert.equal(ok.body.keyed, true, `keyed flag: ${JSON.stringify(ok.body)}`);
@@ -229,9 +230,9 @@ test("re-pairing rotates the deck key", async () => {
   diag("t4 reinit", `status=${reinit.status}`, JSON.stringify(reinit.body), await describe());
   assert.equal(reinit.status, 200, `re-init after rotation: ${JSON.stringify(reinit.body)}`);
 
-  const withNew = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, fresh.body.pairingKey);
+  const withNew = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split", content: { kind: "split", title: "Split", bullets: ["One", "Two"] } } }, fresh.body.pairingKey);
   assert.equal(withNew.status, 200, `new key write: ${JSON.stringify(withNew.body)} | ${await describe()}`);
-  const withOld = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, before);
+  const withOld = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split", content: { kind: "split", title: "Split", bullets: ["One", "Two"] } } }, before);
   assert.equal(withOld.status, 401, "the old key stops working");
   pairing = fresh.body;
 });
@@ -254,7 +255,7 @@ test("writes are serialized: concurrent mutations get distinct, increasing versi
   const before = s0.version;
   const results = await Promise.all(
     Array.from({ length: 8 }, () =>
-      post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, key).then((r) => r.body),
+      post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split", content: { kind: "split", title: "Split", bullets: ["One", "Two"] } } }, key).then((r) => r.body),
     ),
   );
   const versions = results.map((r) => r.version).sort((a, b) => a - b);
@@ -306,7 +307,7 @@ test("the paired AI keeps working after the app binds its deck key", async () =>
   // Now the app has bound its key. The AI cannot present it — but the
   // pairing token is still valid, so its write must land.
   const v0 = (await (await fetch(`${BASE}/decks/${AI_DECK_ID}/state`)).json()).version;
-  const add = await rpc(2, "tools/call", { name: "add_slide", arguments: { archetype: "statement" } });
+  const add = await rpc(2, "tools/call", { name: "add_slide", arguments: { archetype: "statement", content: { kind: "statement", text: "The AI writes." } } });
   assert.equal(add.body.result?.isError, undefined, `AI write refused: ${JSON.stringify(add.body).slice(0, 300)}`);
 
   const st = await (await fetch(`${BASE}/decks/${AI_DECK_ID}/state`)).json();
@@ -321,6 +322,6 @@ test("the paired AI keeps working after the app binds its deck key", async () =>
 
   // And a revoked pairing locks the AI out on its very next call.
   await post("/pair/revoke", { deckId: AI_DECK_ID });
-  const afterRevoke = await rpc(3, "tools/call", { name: "add_slide", arguments: { archetype: "split" } });
+  const afterRevoke = await rpc(3, "tools/call", { name: "add_slide", arguments: { archetype: "split", content: { kind: "split", title: "Next", bullets: ["a", "b"] } } });
   assert.equal(afterRevoke.status, 401, "revoked pairing stops the AI immediately");
 });

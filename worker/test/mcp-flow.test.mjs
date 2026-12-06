@@ -30,7 +30,9 @@ import path from "node:path";
 
 const WORKER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BASE = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8787";
-const DECK_ID = "e2e_deck";
+// Per-process id: Durable Object state persists in .wrangler/state, so a
+// fixed id let an earlier run's key/version leak into this one.
+const DECK_ID = `e2e_${Date.now().toString(36)}`;
 
 // Set by the flow test below and reused by the read/design tests: one
 // pairing, one deck DO, one continuous session (node:test runs the tests
@@ -89,10 +91,10 @@ function expectStatus(what, expected, actual, respBody) {
   }
 }
 
-async function post(pathname, body) {
+async function post(pathname, body, extraHeaders = {}) {
   const r = await fetch(`${BASE}${pathname}`, {
     method: "POST",
-    headers: jsonHeaders,
+    headers: { ...jsonHeaders, ...extraHeaders },
     body: JSON.stringify(body),
   });
   return { status: r.status, body: await r.json().catch(() => null) };
@@ -135,6 +137,9 @@ test("pairing → MCP handshake → create_deck → deck DO init → mutation �
   assert.equal(pair.body.ok, true, JSON.stringify(pair.body));
   token = pair.body.token;
   assert.ok(token && token.includes("-"), `pairing token looks wrong: ${token}`);
+  // The app-side credential for /decks/* (deck ids are not secrets).
+  assert.match(pair.body.pairingKey, /^[A-Za-z0-9_-]{32}$/, "pairing mints a deck access key");
+  const deckKey = pair.body.pairingKey;
 
   // -- the AI client handshake --------------------------------------------
   const init = await rpc(token, "initialize", {});
@@ -165,7 +170,7 @@ test("pairing → MCP handshake → create_deck → deck DO init → mutation �
   assert.ok(slideCountBefore >= 1, "a fresh deck has at least a cover");
 
   // -- the app side pushes the deck into its Durable Object ----------------
-  const initResp = await post(`/decks/${DECK_ID}/init`, { deck });
+  const initResp = await post(`/decks/${DECK_ID}/init`, { deck }, { "x-dreamtx-deck-key": deckKey });
   expectStatus("deck DO init", 200, initResp.status, initResp.body);
   assert.equal(initResp.body.ok, true, JSON.stringify(initResp.body));
   assert.equal(initResp.body.version, 1);
@@ -173,7 +178,9 @@ test("pairing → MCP handshake → create_deck → deck DO init → mutation �
   // -- the AI mutates WITHOUT passing the deck back: the DO injects state --
   const mutated = await rpc(token, "tools/call", {
     name: "add_slide",
-    arguments: { archetype: "statement" },
+    // Content is required by the Rust engine for a statement slide (`text`);
+    // an empty object is a "content mismatch", not a default.
+    arguments: { archetype: "statement", content: { kind: "statement", text: "One idea per slide." } },
   });
   assert.equal(
     mutated.result.isError,

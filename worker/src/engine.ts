@@ -192,6 +192,54 @@ function asDeck(v: Json | undefined): DeckLike | null {
   return Array.isArray(d.slides) && typeof d.id === "string" && typeof d.version === "number" ? d : null;
 }
 
+/**
+ * Mirror of deck-core's default_content: the engine owns slide defaults, so
+ * `add_slide` with no content is valid. Shapes must match the Rust serde
+ * variants exactly — a lenient fallback would pass tests the real engine
+ * rejects ("missing field `text`"), which is how `add_slide` with an empty
+ * content object slipped through. Only the fields the fallback needs to keep
+ * the deck structurally valid are modeled here; the real engine fills the
+ * rest on the next wasm-served call.
+ */
+function defaultContent(archetype: string, title: string): Record<string, Json> {
+  switch (archetype) {
+    case "cover":
+      return { kind: "cover", title };
+    case "agenda":
+      return { kind: "agenda", title: "Agenda", items: ["First topic", "Second topic"] };
+    case "section":
+      return { kind: "section", index: 1, title: "Section" };
+    case "statement":
+      return { kind: "statement", text: "One idea per slide." };
+    case "stat_wall":
+      return { kind: "stat_wall", stats: [{ value: "42%", label: "of something that matters" }] };
+    case "split":
+      return { kind: "split", title: "Title", bullets: ["Point one", "Point two"] };
+    case "comparison":
+      return {
+        kind: "comparison",
+        left: { title: "Option A", points: ["pro"] },
+        right: { title: "Option B", points: ["pro"] },
+      };
+    case "chart_hero":
+      return {
+        kind: "chart_hero",
+        title: "Trend",
+        chart: {
+          kind: "bar",
+          categories: ["Q1", "Q2", "Q3"],
+          series: [{ name: "value", values: [1, 2, 3] }],
+        },
+      };
+    case "closing":
+      return { kind: "closing", title: "Thank you" };
+    case "blank":
+      return {};
+    default:
+      return { kind: archetype };
+  }
+}
+
 function slideId(deckId: string, count: number): string {
   return `s_${deckId.slice(0, 6)}_${count + 1}_${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -218,7 +266,7 @@ function tsFallback(cmd: Record<string, Json>): EngineResult {
         version: 1,
         dna: { family, seed: Date.now() },
         slides: [
-          { id: slideId(id, 0), archetype: "cover", content: { kind: "cover", kicker: null, title, subtitle: null } },
+          { id: slideId(id, 0), archetype: "cover", content: defaultContent("cover", title) },
         ],
       };
       return { ok: true, data: { deck: deckOut } };
@@ -227,11 +275,17 @@ function tsFallback(cmd: Record<string, Json>): EngineResult {
       if (!deck) return { ok: false, error: "invalid deck" };
       const archetype = String(cmd.archetype ?? "");
       if (!ARCHETYPES.has(archetype)) return { ok: false, error: `unknown archetype '${archetype}'` };
-      const content = cmd.content ?? { kind: archetype };
+      const title = asDeck(cmd.deck)?.title ?? "Untitled";
       const slide: SlideLike = {
         id: slideId(deck.id, deck.slides.length),
         archetype,
-        content: typeof content === "object" && content !== null ? content : { kind: archetype },
+        // Omitted content is legal (the engine defaults it). An explicit but
+        // wrong content object is NOT silently repaired — parity with the
+        // Rust path, which rejects it with "content mismatch for <archetype>".
+        content:
+          cmd.content === undefined || cmd.content === null
+            ? defaultContent(archetype, title)
+            : (cmd.content as Record<string, Json>),
       };
       deck.slides = [...deck.slides, slide];
       deck.version += 1;
