@@ -107,8 +107,9 @@ jobs:
               tail -c 40000 hardening.txt
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            grep -E '^(not ok|# (pass|fail))|error:|Expected|actual|wrangler|Error' hardening.txt \
-              | head -40 | sed 's/^/::error::/'
+            # Annotations truncate; the summary renders in full.
+            grep -E '^(not ok|# (pass|fail))' hardening.txt | head -20 | sed 's/^/::error::/'
+            grep -A 3 'error: |-' hardening.txt | head -80 | sed 's/^/::error::/' 
           fi
           exit $code
 

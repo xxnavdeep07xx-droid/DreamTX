@@ -11,7 +11,7 @@
     "test": "npm run test:unit && npm run test:e2e && npm run test:e2e:hardening",
     "dev": "npm run build:wasm && wrangler dev",
     "deploy": "npm run build:wasm && wrangler deploy",
-    "test:e2e:hardening": "node --test test/hardening.test.mjs"
+    "test:e2e:hardening": "node --test --test-reporter=spec test/hardening.test.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20241224.0",
