@@ -102,6 +102,12 @@ async function state() {
   return (await r.json()) ?? {};
 }
 
+/** Rich diagnostic for CI annotations: what does the DO think right now? */
+async function describe(deckId = DECK_ID) {
+  const raw = await fetch(`${BASE}/decks/${deckId}/state`).then((r) => r.text()).catch((e) => String(e));
+  return `state(${deckId})=${raw.slice(0, 600)}`;
+}
+
 /** Open the deck socket with ?key= (browsers cannot set WS headers). */
 function socket(key) {
   return new Promise((resolve) => {
@@ -181,14 +187,14 @@ test("large decks persist in chunks, shrink cleanly, and refuse an over-cap push
 test("the app sync surface is gated by the deck key", async () => {
   const key = pairing.pairingKey;
   const noKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } });
-  assert.equal(noKey.status, 401, "keyless write onto a keyed deck is refused");
+  assert.equal(noKey.status, 401, `keyless write: ${JSON.stringify(noKey.body)} | ${await describe()}`);
   const wrongKey = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } }, "A".repeat(32));
   assert.equal(wrongKey.status, 401, "a wrong key is refused");
   const badShape = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide" } }, "short");
   assert.equal(badShape.status, 401, "a malformed key is refused");
   const ok = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "statement" } }, key);
-  assert.equal(ok.status, 200, JSON.stringify(ok.body));
-  assert.equal(ok.body.keyed, true);
+  assert.equal(ok.status, 200, `keyed write: ${JSON.stringify(ok.body)} | ${await describe()}`);
+  assert.equal(ok.body.keyed, true, `keyed flag: ${JSON.stringify(ok.body)}`);
 
   // Only deck mutations are accepted here; exports are not an app route.
   const notMutation = await post(`/decks/${DECK_ID}/op`, { command: { op: "export_pptx" } }, key);
@@ -212,7 +218,7 @@ test("re-pairing rotates the deck key", async () => {
   assert.equal(reinit.status, 200, `re-init after rotation: ${JSON.stringify(reinit.body)}`);
 
   const withNew = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, fresh.body.pairingKey);
-  assert.equal(withNew.status, 200, "the new key works");
+  assert.equal(withNew.status, 200, `new key write: ${JSON.stringify(withNew.body)} | ${await describe()}`);
   const withOld = await post(`/decks/${DECK_ID}/op`, { command: { op: "add_slide", archetype: "split" } }, before);
   assert.equal(withOld.status, 401, "the old key stops working");
   pairing = fresh.body;
