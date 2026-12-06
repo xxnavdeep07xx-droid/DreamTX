@@ -40,6 +40,9 @@ class PairSheet extends StatefulWidget {
 
 class _PairSheetState extends State<PairSheet> {
   static const _httpTimeout = Duration(seconds: 10);
+
+  /// The project's own deployment, shown as the field hint. Overridable.
+  static const _kDefaultServerUrl = 'https://dreamtx-worker.xx-navdeep07-xx.workers.dev';
   static const _wsTimeout = Duration(seconds: 15);
 
   String? _serverUrl;
@@ -340,7 +343,10 @@ class _PairSheetState extends State<PairSheet> {
                 cursorColor: kPurple,
                 decoration: darkInput(
                   label: 'DreamTX server URL',
-                  hint: 'https://dreamtx.your-name.workers.dev',
+                  // The deployed DreamTX backend. Users can override it with
+                  // their own worker; the field stays editable and the value
+                  // is persisted, so this is a starting point, not a lock-in.
+                  hint: _kDefaultServerUrl,
                 ),
                 controller: _urlField,
                 onChanged: (v) => _serverUrl = v,

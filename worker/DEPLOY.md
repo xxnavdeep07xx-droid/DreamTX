@@ -66,6 +66,20 @@ Rotate freely: nothing in the repo depends on the value.
 Manual deploy: **Actions → deploy-worker → Run workflow**. Tick `dry_run` to
 build and test without deploying.
 
+### This deployment (live)
+
+```
+https://dreamtx-worker.xx-navdeep07-xx.workers.dev
+```
+
+Verified: `GET /health` returns `ok: true`, `engine: "wasm"`,
+`engineReal: true`, and both bindings present.
+
+Paste that origin into the DreamTX pairing sheet's **server URL** field
+(it is also the field's hint), tap **Generate pairing code**, then paste the
+MCP URL it produces (`<origin>/p/<code>-<secret>/mcp`) into ChatGPT / Claude
+/ any MCP client. Section 4 below is the full smoke checklist.
+
 ## 2. Deploy from your own machine (alternative)
 
 ```sh

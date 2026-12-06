@@ -201,7 +201,13 @@ into the app through the MCP endpoint. **Nothing else is promised for v1.**
   critical chain: create deck → edit slides → export .pptx/.pdf → present → pairing
   sheet. Only **P0** fixes allowed (crash, data loss, export corruption); everything
   else goes to the frozen backlog. Exit: P0 list empty, CI green.
-- [~] **L2 — M2 deploy-ready package.** `scripts/deploy-worker.sh` now installs the
+- [x] **L2 — M2 deploy-ready package + LIVE deployment (2026-12-06).** The Worker is
+  deployed at `https://dreamtx-worker.xx-navdeep07-xx.workers.dev`; `/health` reports
+  `ok: true`, `engine: "wasm"`, `engineReal: true`, both DO bindings present. Deploy runs
+  from GitHub Actions (`.github/workflows/deploy-worker.yml`) with the Cloudflare
+  credential held only as an Actions secret. Remaining: the §4 pairing smoke with a real
+  AI client (needs a device + an MCP client, so it is the user's step).
+  Original scope note: `scripts/deploy-worker.sh` now installs the
   locked dependencies, builds wasm, typechecks, runs the local MCP flow, deploys,
   and smoke-checks `/health`; `worker/DEPLOY.md` covers auth, pairing, rollback, and
   production smoke steps. Exit still requires a user-owned authenticated deployment
@@ -274,3 +280,12 @@ queue to drain.
   `/decks/<id>/init|ws`, reads `pairingKey` from the pairing response, and has a **Revoke**
   button. Frozen backlog unchanged; L2's exit still requires a user-owned authenticated
   deployment plus the live AI-client smoke checklist (`worker/DEPLOY.md` §4).
+
+- **2026-12-06 (backend LIVE):** `deploy-worker` run #9 succeeded end to end — build →
+  typecheck → unit → MCP e2e → hardening e2e → offline bundle validation → credential
+  gate → deploy → health smoke. `GET /health` returns `engine: "wasm"`,
+  `engineReal: true`. The app's pairing-sheet hint and README/DEPLOY runbook now carry
+  the live origin. Remaining L2 exit item: the §4 pairing smoke from a real device with
+  an MCP client (the one step that cannot be automated). The `cfat_…` token pasted in
+  chat earlier is unrelated to this deployment (a fresh scoped token lives in Actions
+  secrets) and should still be revoked.
