@@ -9,6 +9,9 @@
  *   → /decks/<id>/init pushes the deck into the Durable Object (the app side)
  *   → tools/call add_slide WITHOUT a deck arg (the DO injects stored state)
  *   → /decks/<id>/state shows the mutation + version bump (the app update leg)
+ *   → tools/call get_deck / deck_status (live reads from the Deck DO state)
+ *   → tools/call design ops (theme colour, family, variant, slide
+ *     background, hide graphics) verified app-side in one read
  *
  * Run order matters: `npm run build:wasm` must have produced worker/wasm/
  * before this test starts (CI does; see package.json scripts).
@@ -29,10 +32,15 @@ const WORKER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 const BASE = process.env.TEST_BASE_URL ?? "http://127.0.0.1:8787";
 const DECK_ID = "e2e_deck";
 
+// Set by the flow test below and reused by the read/design tests: one
+// pairing, one deck DO, one continuous session (node:test runs the tests
+// in a file sequentially).
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let child = null;
 const logs = [];
+let token = null;
 
 before(async () => {
   child = spawn("npx", ["wrangler", "dev", "--local", "--port", "8787"], {
@@ -125,7 +133,7 @@ test("pairing → MCP handshake → create_deck → deck DO init → mutation �
   const pair = await post("/pair", { deckId: DECK_ID });
   expectStatus("/pair", 200, pair.status, pair.body);
   assert.equal(pair.body.ok, true, JSON.stringify(pair.body));
-  const token = pair.body.token;
+  token = pair.body.token;
   assert.ok(token && token.includes("-"), `pairing token looks wrong: ${token}`);
 
   // -- the AI client handshake --------------------------------------------
@@ -136,6 +144,9 @@ test("pairing → MCP handshake → create_deck → deck DO init → mutation �
   const names = tools.result.tools.map((t) => t.name);
   assert.ok(names.includes("add_slide"), `tools/list missing add_slide: ${names}`);
   assert.ok(names.includes("create_deck"));
+  assert.ok(names.includes("get_deck"), `tools/list missing get_deck: ${names}`);
+  assert.ok(names.includes("deck_theme"), `tools/list missing deck_theme: ${names}`);
+  assert.ok(names.includes("set_theme_color"), `tools/list missing set_theme_color: ${names}`);
 
   // -- create_deck: stateless tool, runs the wasm engine directly ----------
   const created = await rpc(token, "tools/call", {
@@ -196,4 +207,111 @@ test("wrong pairing token is rejected", async () => {
   assert.equal(status, 401);
   // The 401 body carries the reason, not an ok flag.
   assert.ok(body.error, `expected an error body, got: ${JSON.stringify(body)}`);
+});
+
+test("get_deck + deck_status answer from the live deck state", async () => {
+  const status = await rpc(token, "tools/call", { name: "deck_status", arguments: {} });
+  assert.equal(
+    status.result.isError,
+    undefined,
+    `deck_status errored: ${status.result.content?.[0]?.text}`,
+  );
+  const s = JSON.parse(status.result.content[0].text);
+  assert.equal(s.ok, true);
+  assert.ok(Number.isInteger(s.version) && s.version >= 2, `version: ${s.version}`);
+  assert.ok(Number.isInteger(s.slides) && s.slides >= 2, `slides: ${s.slides}`);
+  assert.ok(Number.isInteger(s.sessions), `sessions: ${s.sessions}`);
+  assert.ok(Array.isArray(s.log), `log shape: ${JSON.stringify(s.log)}`);
+
+  const got = await rpc(token, "tools/call", { name: "get_deck", arguments: {} });
+  assert.equal(
+    got.result.isError,
+    undefined,
+    `get_deck errored: ${got.result.content?.[0]?.text}`,
+  );
+  const g = JSON.parse(got.result.content[0].text);
+  assert.equal(g.ok, true);
+  assert.ok(g.deck && g.deck.id, "get_deck returns the deck JSON");
+  assert.equal(g.version, s.version, "get_deck and deck_status agree on the version");
+  assert.ok(g.deck.slides.length >= 2, "the deck carries the AI's earlier add_slide");
+});
+
+test("design ops through MCP: theme colour, family, variant, slide background, hide graphics", async () => {
+  // -- read the resolved theme ---------------------------------------------
+  const theme = await rpc(token, "tools/call", { name: "deck_theme", arguments: {} });
+  assert.equal(
+    theme.result.isError,
+    undefined,
+    `deck_theme errored: ${theme.result.content?.[0]?.text}`,
+  );
+  const t = JSON.parse(theme.result.content[0].text);
+  assert.ok(
+    t.dna && t.dna.palette && typeof t.dna.palette.accent === "string",
+    `palette shape: ${JSON.stringify(t.dna)}`,
+  );
+
+  // -- override the accent, read it back -----------------------------------
+  const set = await rpc(token, "tools/call", { name: "set_theme_color", arguments: { key: "accent", color: "1A4FBF" } });
+  assert.equal(
+    set.result.isError,
+    undefined,
+    `set_theme_color errored: ${set.result.content?.[0]?.text}`,
+  );
+  const theme2 = await rpc(token, "tools/call", { name: "deck_theme", arguments: {} });
+  const t2 = JSON.parse(theme2.result.content[0].text);
+  assert.equal(t2.dna.palette.accent, "1A4FBF");
+
+  // -- family switch keeps the colour override -----------------------------
+  const fam = await rpc(token, "tools/call", { name: "set_theme_family", arguments: { family: "bold" } });
+  assert.equal(
+    fam.result.isError,
+    undefined,
+    `set_theme_family errored: ${fam.result.content?.[0]?.text}`,
+  );
+  const theme3 = await rpc(token, "tools/call", { name: "deck_theme", arguments: {} });
+  const t3 = JSON.parse(theme3.result.content[0].text);
+  assert.equal(t3.dna.palette.accent, "1A4FBF", "family change keeps the override");
+
+  // -- variants strip, pick one ----------------------------------------------
+  const vs = await rpc(token, "tools/call", { name: "deck_variants", arguments: { count: 4 } });
+  assert.equal(
+    vs.result.isError,
+    undefined,
+    `deck_variants errored: ${vs.result.content?.[0]?.text}`,
+  );
+  const v = JSON.parse(vs.result.content[0].text);
+  assert.equal(v.variants.length, 4, `expected 4 variants: ${JSON.stringify(v)}`);
+  const seed = v.variants[3].seed;
+  const pick = await rpc(token, "tools/call", { name: "set_variant", arguments: { seed } });
+  assert.equal(
+    pick.result.isError,
+    undefined,
+    `set_variant errored: ${pick.result.content?.[0]?.text}`,
+  );
+
+  // -- slide-level ops on a real slide id (via the live read) ---------------
+  const got = await rpc(token, "tools/call", { name: "get_deck", arguments: {} });
+  const deck = JSON.parse(got.result.content[0].text).deck;
+  assert.equal(Number(deck.dna.seed), Number(seed), "set_variant took effect");
+  const slideId = deck.slides[0].id;
+  const bg = await rpc(token, "tools/call", { name: "set_slide_background", arguments: { slide_id: slideId, color: "102030" } });
+  assert.equal(
+    bg.result.isError,
+    undefined,
+    `set_slide_background errored: ${bg.result.content?.[0]?.text}`,
+  );
+  const hide = await rpc(token, "tools/call", { name: "set_slide_hide_graphics", arguments: { slide_id: slideId, hide: true } });
+  assert.equal(
+    hide.result.isError,
+    undefined,
+    `set_slide_hide_graphics errored: ${hide.result.content?.[0]?.text}`,
+  );
+
+  // -- the app side sees it all in one read ----------------------------------
+  const state = await get(`/decks/${DECK_ID}/state`);
+  const s0 = state.body.deck.slides[0];
+  assert.equal(s0.background, "102030");
+  assert.equal(s0.hide_graphics, true);
+  assert.equal(state.body.deck.dna.family, "bold");
+  assert.equal(state.body.deck.dna.palette_overrides.accent, "1A4FBF");
 });
