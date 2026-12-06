@@ -1,64 +1,127 @@
 # DreamTX Worker deployment
 
-This deploys the existing Cloudflare Worker and its Durable Objects. The repository intentionally contains no Cloudflare API token or account-specific credential. Keep credentials in Wrangler's local login session or a secret manager; never commit them to `wrangler.toml`, `.dev.vars`, scripts, or documentation.
+The backend is a Cloudflare Worker with two Durable Object classes
+(`PairingRegistry`, `DeckDO`) and the Rust `deck-core` compiled to wasm.
+This is the operator's runbook.
 
-## Prerequisites
+**Credential rule.** No Cloudflare API token belongs in this repository, in
+`wrangler.toml`, in a `.dev.vars` file, in a shell script, or in chat. Tokens
+live in (a) your machine's Wrangler login session or shell environment, or
+(b) the GitHub Actions secret `CLOUDFLARE_API_TOKEN`. Anything that was ever
+pasted into a chat window should be revoked and re-minted before use.
 
-- Node.js and npm (use the version pinned by the repository CI where practical).
-- Rust stable with the `wasm32-unknown-unknown` target.
-- `wasm-pack` (`cargo install wasm-pack --locked`).
-- Cloudflare account access authorized for the Worker and Durable Object bindings/migrations declared in `wrangler.toml`.
-- `curl` for the post-deploy health smoke.
+---
 
-## Authenticate safely
+## 1. Deploy from GitHub Actions (recommended)
 
-For an interactive local deploy, from the repository root run:
+`.github/workflows/deploy-worker.yml` builds the wasm engine, typechecks,
+runs the unit + both end-to-end suites against a local workerd, deploys, and
+smoke-tests `/health`. It runs on pushes to `main` that touch `worker/**`
+and on manual dispatch.
+
+One-time setup in **Settings → Secrets and variables → Actions**:
+
+| Secret | Required | What it is |
+|---|---|---|
+| `CLOUDFLARE_API_TOKEN` | yes | API token with **Workers Scripts: Edit** and **Account Settings: Read**. Durable Objects are covered by Workers Scripts. |
+| `CLOUDFLARE_ACCOUNT_ID` | yes | Account id (`dash.cloudflare.com` → Workers). |
+| `CLOUDFLARE_WORKER_URL` | no | The worker origin for the smoke check when it is not the plain `*.workers.dev` URL (custom domain, or a stable hostname). |
+| `DREAMTX_ADMIN_TOKEN` | no | Enables `GET /admin/status`. Must be ≥16 characters. Absent → the route answers 404. |
+
+Creating the token: Cloudflare dashboard → **My Profile → API Tokens →
+Create Token → Custom token** → permission `Account → Workers Scripts →
+Edit`, `Account → Account Settings → Read` → scope to the one account →
+Create. Copy the value **once**, straight into the GitHub secret field.
+Rotate freely: nothing in the repo depends on the value.
+
+Manual deploy: **Actions → deploy-worker → Run workflow**. Tick `dry_run` to
+build and test without deploying.
+
+## 2. Deploy from your own machine (alternative)
 
 ```sh
 cd worker
-npx wrangler login
-npx wrangler whoami
-```
-
-For an automated deploy, expose a narrowly scoped `CLOUDFLARE_API_TOKEN` through the CI or machine secret manager. Set `CLOUDFLARE_ACCOUNT_ID` there too when Wrangler cannot infer the intended account. Do not pass the token as a command-line argument, paste it into a file, or print it in logs. Revoke leaked or retired tokens immediately; do not rely on rotation schedules as the only protection.
-
-## One-command deploy
-
-From the repository root:
-
-```sh
-scripts/deploy-worker.sh
-```
-
-The script installs exactly the locked npm dependencies, builds the Rust engine to wasm, runs the Worker typecheck and local MCP end-to-end test, verifies Wrangler authentication, deploys, then retries `/health` until the deployed Rust wasm engine reports ready. It exits non-zero on any failed step. If Wrangler cannot infer the deployed workers.dev origin, supply it explicitly:
-
-```sh
-WORKER_URL="https://<worker>.<account-subdomain>.workers.dev" scripts/deploy-worker.sh
-```
-
-The script never reads or embeds a token from the repository. Wrangler obtains authentication from its login session or environment.
-
-For a manual deploy/debug cycle instead:
-
-```sh
-cd worker
+npx wrangler login          # or: export CLOUDFLARE_API_TOKEN=... (never a file)
 npm ci
 npm run build:wasm
 npm run typecheck
-npm test
+npm test                    # unit + MCP e2e + hardening e2e (local workerd)
 npx wrangler deploy
+curl -fsS https://<worker>.<subdomain>.workers.dev/health
 ```
 
-## Post-deploy smoke checklist
+`scripts/deploy-worker.sh` wraps the same sequence plus a `/health` retry
+loop. It reads the token only from Wrangler's session or the environment.
 
-1. Confirm `GET https://<worker-origin>/health` returns HTTP 200 with `ok: true`, `engineReady: true`, and `engine: "wasm"`.
-2. In DreamTX, open the AI pairing sheet for a deck and create a pairing.
-3. Configure an MCP client with the pairing URL shown by the app; treat that URL as a credential and do not paste it into logs or public issues.
-4. Ask the client to list DreamTX tools, create a small deck, add a slide, and set a theme colour (set_theme_color); confirm the changed deck appears in the app.
-5. Revoke the pairing from the app and verify that the old pairing URL no longer authorizes MCP calls.
+Set the optional admin secret once:
 
-## Rollback and Durable Object changes
+```sh
+printf '%s' "$DREAMTX_ADMIN_TOKEN" | npx wrangler secret put DREAMTX_ADMIN_TOKEN
+```
 
-Use the Cloudflare dashboard's Deployments view to roll back to the last known-good Worker deployment. A Worker rollback does not reverse Durable Object data or schema changes. Keep Durable Object migrations additive and review any migration separately before deploying; do not reuse or rewrite a migration tag that has already shipped.
+**Never** put a token in `.dev.vars` and commit it. `.dev.vars` is
+git-ignored, but the safest habit is to keep the token in the shell for one
+command at a time.
 
-The local CI test exercises the Worker and SQLite Durable Objects under Wrangler's local runtime. It does not prove production account permissions, global placement, or a real mobile-to-Cloudflare network path; run the smoke checklist after each production deploy.
+---
+
+## 3. Routes and trust model
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /` | none | Short service blurb. |
+| `GET /health` | none | Liveness, engine identity (`wasm` / `wasm-stub` / `ts-fallback`), binding presence. Never initializes the engine before answering. |
+| `GET /admin/status` | `X-Admin-Token` | Pairing/deck counts. Only exists when `DREAMTX_ADMIN_TOKEN` is set. |
+| `POST /pair` | none (app call) | Returns the MCP pairing token **and** a per-deck access key. |
+| `POST /pair/revoke` | none (app call) | Kills a pairing: the MCP URL stops working immediately. |
+| `POST /p/<code>-<secret>/mcp` | pairing token | MCP over Streamable HTTP (JSON-RPC POST). |
+| `POST /decks/<id>/init` | deck key | The app pushes its baseline deck. |
+| `POST /decks/<id>/op` | deck key | The app applies one engine command. |
+| `GET /decks/<id>/state` | none | The app's catch-up read (and what the MCP live reads use). |
+| `GET /decks/<id>/ws` | deck key (header or `?key=`) | Live deck socket; `subscribe` answers with a versioned snapshot. |
+| `POST /decks/<id>/event` | deck key | Pre-presenter broadcast passthrough. |
+
+**Two credentials, on purpose.**
+
+- The **pairing token** (`1234-ABCDEFGH`) is in the MCP URL itself, because
+  chat connectors cannot always send headers. Treat the URL as a password.
+- The **deck access key** (32-char base64url, minted per pairing) gates the
+  app's own sync surface. Deck ids are short and are *not* secret, so without
+  this key anyone who saw a deck id could rewrite or watch that deck.
+
+Pairing is re-minting by design: pairing the same deck again issues a new key
+and revokes the old pairing. "Revoke" in the app makes the MCP URL useless
+immediately. Pairings expire after `PAIRING_TTL_MINUTES` (default 15) whether
+or not they were used.
+
+## 4. Post-deploy smoke checklist
+
+1. `GET /health` → `ok: true`, `engine: "wasm"`, `engineReal: true`,
+   `bindings.registry` and `bindings.decks` both `true`.
+2. `GET /admin/status` → 404 if the admin secret is not set, otherwise a
+   200 with `X-Admin-Token`.
+3. In the DreamTX app: open the pairing sheet, enter the worker URL, tap
+   **Generate pairing code**. Expect a code, an MCP URL, and status
+   `paired — waiting for your AI`.
+4. Paste the MCP URL into ChatGPT / Claude / any MCP client. Ask it to list
+   tools, then `create_deck`, then `add_slide`. The deck must appear in the
+   app without a refresh (the socket pushes `update` frames).
+5. Tap **Revoke** in the app. The old MCP URL must answer 401 on the next
+   call.
+6. Re-pair, and confirm the new code works.
+
+## 5. Rollback and Durable Object changes
+
+Use the dashboard's **Deployments** view to roll the Worker code back to the
+last known-good version. A code rollback does not reverse Durable Object
+data. Keep migrations additive and never reuse or rewrite a shipped migration
+tag (`v1` has shipped its class list).
+
+Deck state is chunked (`deck:p:<n>` + `deck:chunks` + `meta`). An older
+build that predates chunking cannot read a deck written by this build; roll
+forward, or clear the deck by re-pairing and pushing a fresh baseline.
+
+The local CI suites run the Worker and SQLite Durable Objects under
+Wrangler's local runtime. They do not prove production account permissions,
+global DO placement, or the mobile → Cloudflare network path — hence the
+smoke checklist after every production deploy.

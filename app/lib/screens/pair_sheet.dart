@@ -12,6 +12,12 @@ import '../theme.dart';
 /// code + URL, paste it into ChatGPT/Claude/any MCP client, then watch the
 /// deck update live over the deck DO WebSocket (with version catch-up).
 ///
+/// The pairing response also carries a per-deck **access key**: the server
+/// deliberately does not let a bare deck id read or rewrite a deck over its
+/// sync surface, so every /decks/<id>/init|op/state call and the WebSocket
+/// carry this key. Re-pairing mints a fresh one (the old stops working);
+/// "Revoke pairing" kills the MCP URL immediately.
+///
 /// Hardened contract: every network wait is bounded (a dead server surfaces
 /// as a visible error within seconds, never as a stuck "pairing…" state),
 /// the HttpClient and WebSocket are always released, every setState after an
@@ -38,6 +44,8 @@ class _PairSheetState extends State<PairSheet> {
 
   String? _serverUrl;
   Map<String, dynamic>? _pairing;
+  /// Per-deck access key from the last pairing (see the class doc).
+  String? _deckKey;
   String? _error;
   String _status = 'idle';
   WebSocket? _ws;
@@ -135,8 +143,10 @@ class _PairSheetState extends State<PairSheet> {
       }
       final body = decoded;
       if (body['ok'] == true) {
+        final key = _pairingKeyFrom(body);
         _update(() {
           _pairing = body;
+          _deckKey = key;
           _status = 'paired — waiting for your AI';
         });
         // The Durable Object holds the REAL deck state from the first
@@ -165,6 +175,54 @@ class _PairSheetState extends State<PairSheet> {
     }
   }
 
+  /// The per-deck access key the server mints with a pairing. Accepts the
+  /// documented field and the older alias, so an older server keeps working.
+  static String? _pairingKeyFrom(Map<String, dynamic> body) {
+    for (final field in const ['pairingKey', 'deckKey']) {
+      final value = body[field];
+      if (value is String && value.isNotEmpty) return value;
+    }
+    return null;
+  }
+
+  /// POST /pair/revoke — the kill switch for a leaked MCP URL. Best-effort
+  /// and bounded: a failed revoke is reported, never silently swallowed.
+  Future<void> _revoke() async {
+    final url = _serverUrl;
+    final deckId = widget.deck['id']?.toString();
+    if (url == null || url.isEmpty || deckId == null) {
+      _update(() => _error = 'Pair first, then revoke.');
+      return;
+    }
+    _update(() {
+      _error = null;
+      _status = 'revoking…';
+    });
+    final http = HttpClient()..connectionTimeout = _httpTimeout;
+    try {
+      final req = await http.postUrl(Uri.parse('$url/pair/revoke')).timeout(_httpTimeout);
+      req.headers.contentType = ContentType.json;
+      req.write(jsonEncode({'deckId': deckId}));
+      final resp = await req.close().timeout(_httpTimeout);
+      final bodyText = await resp.transform(utf8.decoder).join().timeout(_httpTimeout);
+      final response = jsonDecode(bodyText);
+      final ok = resp.statusCode < 400 && response is Map && response['ok'] == true;
+      _ws?.close();
+      _update(() {
+        _pairing = null;
+        _deckKey = null;
+        _status = ok ? 'revoked — the MCP URL no longer works' : 'revoke failed (${resp.statusCode})';
+      });
+    } catch (e) {
+      _update(() {
+        _status = 'revoke failed';
+        _error = 'server unreachable: $e';
+      });
+    } finally {
+      http.close();
+    }
+  }
+
   /// POST /decks/<id>/init with the current deck — the Durable Object's
   /// baseline. Bounded and always released; a failure is visible (status)
   /// but never blocks the WebSocket leg that follows.
@@ -176,7 +234,9 @@ class _PairSheetState extends State<PairSheet> {
           .postUrl(Uri.parse('$serverUrl/decks/$deckId/init'))
           .timeout(_httpTimeout);
       req.headers.contentType = ContentType.json;
-      req.write(jsonEncode({'deck': widget.deck}));
+      final key = _deckKey;
+      if (key != null) req.headers.set('x-dreamtx-deck-key', key);
+      req.write(jsonEncode({'deck': widget.deck, if (key != null) 'key': key}));
       final resp = await req.close().timeout(_httpTimeout);
       await resp.transform(utf8.decoder).join().timeout(_httpTimeout);
       if (resp.statusCode >= 400) {
@@ -195,6 +255,7 @@ class _PairSheetState extends State<PairSheet> {
     final wsUri = Uri.parse(serverUrl).replace(
       scheme: Uri.parse(serverUrl).scheme == 'https' ? 'wss' : 'ws',
       path: '/decks/$deckId/ws',
+      queryParameters: _deckKey == null ? null : <String, dynamic>{'key': _deckKey!},
     );
     WebSocket.connect(wsUri.toString()).timeout(_wsTimeout).then((ws) {
       if (_disposed) {
@@ -313,6 +374,14 @@ class _PairSheetState extends State<PairSheet> {
                       onPressed: _pair,
                     ),
                   ),
+                  if (mcpUrl != null) ...[
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.link_off),
+                      label: const Text('Revoke'),
+                      onPressed: _revoke,
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 12),

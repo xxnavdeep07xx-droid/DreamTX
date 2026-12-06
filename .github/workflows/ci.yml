@@ -41,18 +41,78 @@ jobs:
           targets: wasm32-unknown-unknown
       - name: Install wasm-pack
         run: cargo install wasm-pack --locked
+      # Node 22: the unit suite imports the worker's TypeScript sources
+      # directly (node --experimental-strip-types), which Node 20 does not
+      # support. The runtime the worker ships to is workerd, so the Node
+      # version only affects tooling and tests.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
       - run: npm install --no-audit --no-fund
       - run: npm run build:wasm
       # Diagnostic: the pkg layout lands in the logs — if the glue names
       # ever drift (crate rename, wasm-pack change), this is where it shows.
       - run: ls -la wasm
       - run: npx tsc --noEmit
-      # End-to-end MCP flow against a local Worker (wrangler dev): pairing,
-      # handshake, deck mutation through the wasm engine, app-visible update.
-      - run: node --test test/
+      # Unit tests for the pure pieces (chunked deck store, auth, helpers).
+      # Failures are annotated: the raw step log lives on a host that is not
+      # always reachable, but annotations render on the job page for anyone.
+      - name: unit tests
+        run: |
+          set +e
+          npm run test:unit > unit.txt 2>&1
+          code=$?
+          cat unit.txt
+          if [ "$code" -ne 0 ]; then
+            {
+              echo "### unit tests"
+              echo '```'
+              tail -c 40000 unit.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(not ok|# (pass|fail))|error:|expected|actual|Error' unit.txt \
+              | head -40 | sed 's/^/::error::/'
+          fi
+          exit $code
+      # End-to-end suites run against a local workerd. Both are wrapped so a
+      # failure prints a summary + ::error:: annotations — the raw log
+      # endpoint is not always reachable from where this repo is inspected.
+      - name: mcp flow e2e
+        run: |
+          set +e
+          npm run test:e2e > e2e.txt 2>&1
+          code=$?
+          tail -n 80 e2e.txt
+          if [ "$code" -ne 0 ]; then
+            {
+              echo "### mcp flow e2e"
+              echo '```'
+              tail -c 40000 e2e.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            grep -E '^(not ok|# (pass|fail))|error:|Expected|actual|wrangler' e2e.txt \
+              | head -40 | sed 's/^/::error::/'
+          fi
+          exit $code
+      - name: hardening e2e
+        run: |
+          set +e
+          npm run test:e2e:hardening > hardening.txt 2>&1
+          code=$?
+          cat hardening.txt
+          if [ "$code" -ne 0 ]; then
+            {
+              echo "### hardening e2e"
+              echo '```'
+              tail -c 40000 hardening.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            # Annotate the raw tail: whatever the reporter printed becomes a
+            # one-line check annotation, so the failure is legible from the
+            # PR page alone (workflow logs need a signed-in session).
+            tr -d '\r' < hardening.txt | grep -E '^(✖|not ok|DREAMTX-DIAG)' | cut -c1-600 | head -20 | sed 's/^/::error::/'
+          fi
+          exit $code
 
   app-analyze:
     name: flutter analyze + tests

@@ -1,6 +1,18 @@
 name = "dreamtx-worker"
 main = "src/index.ts"
 compatibility_date = "2024-12-01"
+# `nodejs_compat` gives the runtime `Buffer`/`node:*` for any dependency path
+# that wants them; the worker's own code uses only Web APIs.
+compatibility_flags = ["nodejs_compat"]
+
+# Deployment metadata surfaced on /health and /admin/status. Non-secret:
+# everything here is public. The deploy workflow overrides WORKER_VERSION
+# with the git SHA it built from.
+[vars]
+WORKER_VERSION = "dev"
+# Pairing lifetime in minutes (the app asks for a 15-minute pairing and the
+# sheet says so; raise only with the matching app copy).
+PAIRING_TTL_MINUTES = "15"
 
 # Free-tier friendly: Durable Objects on SQLite storage.
 [[durable_objects.bindings]]
@@ -21,3 +33,6 @@ new_sqlite_classes = ["PairingRegistry", "DeckDO"]
 [[rules]]
 type = "CompiledWasm"
 globs = ["**/*.wasm"]
+
+[observability]
+enabled = true
