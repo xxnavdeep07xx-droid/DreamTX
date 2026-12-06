@@ -9,6 +9,14 @@ if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
   echo "Node.js and npm are required to build and deploy DreamTX Worker." >&2
   exit 1
 fi
+# Node >= 22: the worker unit suite loads TypeScript sources through
+# `node --experimental-strip-types`, which older majors reject outright.
+NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
+if [ "$NODE_MAJOR" -lt 22 ]; then
+  echo "Node 22 or newer is required (found $(node --version)); the worker's" >&2
+  echo "unit suite uses --experimental-strip-types." >&2
+  exit 1
+fi
 if ! command -v cargo >/dev/null 2>&1 || ! command -v wasm-pack >/dev/null 2>&1; then
   echo "Rust stable, the wasm32-unknown-unknown target, and wasm-pack are required." >&2
   echo "Install wasm-pack with: cargo install wasm-pack --locked" >&2
