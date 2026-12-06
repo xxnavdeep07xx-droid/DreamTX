@@ -45,13 +45,27 @@ jobs:
           flutter create --org com.dreamtx --project-name dreamtx .
           flutter pub get
 
-      # ---- Android host: MainActivity carries the SAF channel ----------
+      # ---- Android host and release networking ----------------------------
+      # The Android platform folder is generated on every build. Keep its
+      # manifest patcher covered so release networking cannot silently regress.
+      - name: Test generated Android manifest patcher
+        run: python3 .github/scripts/test_android_manifest.py
+
       # Folder import: Android's picker returns content:// tree URIs that
       # dart:io cannot walk, so the host registers a dreamtx/saf channel
-      # (list + copyToCache). The android/ folder is regenerated above, so
-      # the host is rewritten from source on every run — never drift.
-      - name: Write the Android host (SAF channel for folder import)
+      # (list + copyToCache). This also ensures INTERNET is declared in the
+      # generated main manifest (debug-only Flutter permissions do not ship).
+      - name: Write Android host and release permissions
         run: python3 .github/scripts/write_android_host.py
+
+      - name: Verify generated manifest has internet permission
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("app/android/app/src/main/AndroidManifest.xml").read_text()
+          assert 'android.permission.INTERNET' in manifest, "release manifest lacks INTERNET"
+          print("Generated release manifest declares android.permission.INTERNET")
+          PY
 
       # ---- Dependency resolution is a contract, not a suggestion ----------
       - name: Verify resolved pins + enforce committed lock
@@ -145,6 +159,24 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      # Check the packaged APK, not just the source manifest: without this
+      # normal Android permission, browsers may work while HttpClient in the
+      # release app fails to resolve/connect to the server.
+      - name: Verify INTERNET permission is packaged in each release APK
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          AAPT="$(find "$SDK/build-tools" -maxdepth 2 -type f -name aapt | sort -V | tail -n 1)"
+          test -x "$AAPT"
+          for apk in app/build/app/outputs/flutter-apk/app-*-release.apk; do
+            echo "Checking $apk"
+            permissions="$("$AAPT" dump permissions "$apk")"
+            if ! grep -q 'android.permission.INTERNET' <<< "$permissions"; then
+              echo "::error::INTERNET permission missing from $apk"
+              exit 1
+            fi
+          done
 
       - name: Report APK sizes
         working-directory: app

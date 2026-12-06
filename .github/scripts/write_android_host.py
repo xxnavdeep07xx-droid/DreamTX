@@ -25,6 +25,7 @@ Idempotent: rewriting an already-current host is a no-op; a changed host is
 rewritten wholesale.
 """
 import os
+import re
 import sys
 
 MAIN_ACTIVITY = r"""package com.dreamtx.dreamtx
@@ -295,6 +296,29 @@ FILE_PATHS_XML = """<?xml version="1.0" encoding="utf-8"?>
 """
 
 
+def _inject_internet_permission(manifest_path: str) -> None:
+    """Ensure release APKs can make network requests (idempotent)."""
+    with open(manifest_path, encoding="utf-8") as manifest_file:
+        src = manifest_file.read()
+    if re.search(
+        r'<uses-permission\s+[^>]*android:name=["\']android\.permission\.INTERNET["\']',
+        src,
+    ):
+        print("write_android_host: INTERNET permission already present")
+        return
+
+    app_tag = re.search(r'(?m)^\s*<application\b', src)
+    if not app_tag:
+        raise RuntimeError(
+            "write_android_host: cannot find <application> to add INTERNET permission"
+        )
+    permission = '    <uses-permission android:name="android.permission.INTERNET" />\n'
+    src = src[:app_tag.start()] + permission + src[app_tag.start():]
+    with open(manifest_path, "w", encoding="utf-8") as manifest_file:
+        manifest_file.write(src)
+    print("write_android_host: added INTERNET permission for release networking")
+
+
 def _inject_provider(manifest_path: str) -> None:
     """Add the FileProvider to the CI-generated AndroidManifest (idempotent)."""
     src = open(manifest_path).read()
@@ -326,6 +350,7 @@ def main() -> int:
 
     manifest = os.path.join(root, "AndroidManifest.xml")
     if os.path.exists(manifest):
+        _inject_internet_permission(manifest)
         _inject_provider(manifest)
     else:
         print("write_android_host: AndroidManifest.xml not found — "
