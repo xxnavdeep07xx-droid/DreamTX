@@ -8,9 +8,10 @@ import 'package:path_provider/path_provider.dart';
 
 import '../theme.dart';
 
-/// Pair sheet — "use your own AI" UX: ask the server for a 15-minute pairing
-/// code + URL, paste it into ChatGPT/Claude/any MCP client, then watch the
-/// deck update live over the deck DO WebSocket (with version catch-up).
+/// Pair sheet — "use your own AI" UX: ask the server for a time-boxed pairing
+/// code + URL (24 h by default), add it as a custom connector in the AI
+/// client's settings, then watch the deck update live over the deck DO
+/// WebSocket (with version catch-up).
 ///
 /// The pairing response also carries a per-deck **access key**: the server
 /// deliberately does not let a bare deck id read or rewrite a deck over its
@@ -369,8 +370,9 @@ class _PairSheetState extends State<PairSheet> {
                   style: Theme.of(context).textTheme.titleLarge),
               const SizedBox(height: 8),
               const Text(
-                'Paste the URL into ChatGPT / Claude / any MCP client. '
-                'It controls this deck only — for 15 minutes.',
+                'Add the URL as a custom connector in the AI client\'s '
+                'settings (Claude: Settings > Connectors — not in the '
+                'chat). It controls this deck only — for 24 hours.',
               ),
               const SizedBox(height: 16),
               Row(

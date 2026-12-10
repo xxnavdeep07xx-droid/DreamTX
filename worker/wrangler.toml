@@ -10,9 +10,11 @@ compatibility_flags = ["nodejs_compat"]
 # with the git SHA it built from.
 [vars]
 WORKER_VERSION = "dev"
-# Pairing lifetime in minutes (the app asks for a 15-minute pairing and the
-# sheet says so; raise only with the matching app copy).
-PAIRING_TTL_MINUTES = "15"
+# Pairing lifetime in minutes. 1440 (24 h) is the registry's own maximum:
+# long enough to add the MCP URL as a connector once a day, short enough
+# that a leaked URL still dies on its own. The pairing sheet's copy quotes
+# the same number, so keep them in sync.
+PAIRING_TTL_MINUTES = "1440"
 
 # Free-tier friendly: Durable Objects on SQLite storage.
 [[durable_objects.bindings]]

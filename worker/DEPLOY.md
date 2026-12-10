@@ -76,9 +76,10 @@ Verified: `GET /health` returns `ok: true`, `engine: "wasm"`,
 `engineReal: true`, and both bindings present.
 
 Paste that origin into the DreamTX pairing sheet's **server URL** field
-(it is also the field's hint), tap **Generate pairing code**, then paste the
-MCP URL it produces (`<origin>/p/<code>-<secret>/mcp`) into ChatGPT / Claude
-/ any MCP client. Section 4 below is the full smoke checklist.
+(it is also the field's hint), tap **Generate pairing code**, then add the
+MCP URL it produces (`<origin>/p/<code>-<secret>/mcp`) as a **custom
+connector** in the AI client's settings (Claude: Settings > Connectors —
+not pasted into the chat). Section 4 below is the full smoke checklist.
 
 ## 2. Deploy from your own machine (alternative)
 
@@ -134,8 +135,8 @@ command at a time.
 
 Pairing is re-minting by design: pairing the same deck again issues a new key
 and revokes the old pairing. "Revoke" in the app makes the MCP URL useless
-immediately. Pairings expire after `PAIRING_TTL_MINUTES` (default 15) whether
-or not they were used.
+immediately. Pairings expire after `PAIRING_TTL_MINUTES` (repo default 1440,
+i.e. 24 h — the registry clamps at 24 h) whether or not they were used.
 
 ## 4. Post-deploy smoke checklist
 
@@ -146,17 +147,18 @@ or not they were used.
 3. In the DreamTX app: open the pairing sheet, enter the worker URL, tap
    **Generate pairing code**. Expect a code, an MCP URL, and status
    `paired — waiting for your AI`.
-4. Paste the MCP URL into ChatGPT / Claude / any MCP client. Ask it to list
-   tools, then `create_deck`, then `add_slide`. The deck must appear in the
-   app without a refresh (the socket pushes `update` frames).
+4. Add the MCP URL as a custom connector in ChatGPT / Claude / any MCP
+   client's settings (Claude: Settings > Connectors). Ask it to list tools,
+   then `create_deck`, then `add_slide`. The deck must appear in the app
+   without a refresh (the socket pushes `update` frames).
 5. Tap **Revoke** in the app. The old MCP URL must answer 401 on the next
    call.
-6. Re-pair, and confirm the new code works.
+6. Re-pair, update the connector URL, and confirm the new code works.
 
 ## 5. Rollback and Durable Object changes
 
-Use the dashboard's **Deployments** view to roll the Worker code back to the
-last known-good version. A code rollback does not reverse Durable Object
+Use the dashboard's **Deployments** view to roll the Worker code back to
+the last known-good version. A code rollback does not reverse Durable Object
 data. Keep migrations additive and never reuse or rewrite a shipped migration
 tag (`v1` has shipped its class list).
 
